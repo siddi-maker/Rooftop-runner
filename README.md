@@ -69,6 +69,12 @@ game pauses itself if you switch apps.
   Rook and Nyx – which are purely cosmetic.
 - **Daily deliveries**: three missions that rotate at local midnight. Each pays parcels;
   finishing all three pays a 1,000-parcel bonus.
+- **Rewards**: every completed delivery also earns a ★ star (plus a bonus star for all
+  three). Stars unlock new **cities** to run in – Sunrise Heights (★4), Neon Night (★12),
+  Frostline with falling snow (★22) and the rainy Noir Quarter (★28) – and **outfits** for
+  your courier – Track Star (★2), Night Shift (★8), Snow Gear (★16) and Golden Courier
+  (★36). Equip them from **Rewards** on the menu, or straight from the results screen when
+  they unlock. A full day of deliveries is 4 stars.
 - **Scores**: a local top-10 table and lifetime stats.
 - **Settings**: sound, music, haptics (Android; iOS Safari has no vibration API), graphics
   quality (low/high), and a left-handed HUD.
@@ -87,6 +93,8 @@ in `public/icon.svg`, rasterised to PNG by `npm run icons`).
 - A procedural courier built from rounded capsule limbs with elbows and knees; poses are
   blended smoothly with squash-and-stretch, counter-rotating shoulders and hips, a bouncing
   delivery bag, and banking into lane changes.
+- Five city themes (dusk, sunrise, neon night, snowy winter, rainy noir) that re-colour the
+  sky, skyline, buildings, windows, lights and halftone ink, with snow and rain particles.
 - Dusk gradient sky, low sun, two parallax skyline layers drawn into canvas textures,
   neighbouring buildings with procedurally lit windows, cornices, rooftop tanks and units,
   antennas, string lights and billboards for invented brands.
@@ -136,7 +144,8 @@ failed requests or console errors. It needs Playwright with Chromium
 - **Collision detection** and player physics (jump arc, slide, buffering, gaps, ramps,
   drops, wall-runs, walls).
 - **Score and multiplier maths**, near-miss combos, power-up timers and upgrades.
-- **Mission date rotation** (local calendar days), progress and daily bonus.
+- **Mission date rotation** (local calendar days), progress, daily bonus and the ★ reward
+  track (unlocks, equipping, migration credit for earlier missions).
 - **Save migrations**, sanitising of corrupt data, export/import.
 - **Swipe detection thresholds**, the fixed-timestep loop and music tempo.
 

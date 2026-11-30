@@ -1,9 +1,10 @@
 import type { Meta } from '../meta/meta';
-import { button, el, parcelsHtml } from './dom';
+import { nextReward, rewardName } from '../meta/rewards';
+import { button, el, escapeHtml, parcelsHtml } from './dom';
 
 export interface MenuActions {
   play(): void;
-  open(screen: 'shop' | 'scores' | 'settings'): void;
+  open(screen: 'shop' | 'scores' | 'settings' | 'rewards'): void;
 }
 
 /** Title screen: play, wallet, today's missions and navigation. */
@@ -12,10 +13,14 @@ export class MenuScreen {
   private wallet = el('div', 'wallet');
   private missions = el('div', 'missions-card');
 
-  constructor(private meta: Meta, actions: MenuActions) {
+  constructor(
+    private meta: Meta,
+    private actions: MenuActions,
+  ) {
     const nav = el('div', 'menu-nav');
     nav.append(
       button('Shop', 'secondary small', () => actions.open('shop')),
+      button('Rewards', 'secondary small', () => actions.open('rewards')),
       button('Scores', 'secondary small', () => actions.open('scores')),
       button('Settings', 'secondary small', () => actions.open('settings')),
     );
@@ -46,7 +51,12 @@ export class MenuScreen {
           <span class="m-num">${done ? '✔' : `${p.toLocaleString('en')}/${m.target.toLocaleString('en')}`}</span></li>`;
       })
       .join('');
-    const bonus = ms.bonusClaimed ? 'Daily bonus claimed!' : 'Finish all three for a 1,000 parcel bonus';
-    this.missions.innerHTML = `<div class="m-title">Today's deliveries</div><ul>${rows}</ul><div class="m-bonus">${bonus}</div>`;
+    const bonus = ms.bonusClaimed ? 'Daily bonus claimed!' : 'All three: +1,000 parcels and a bonus ★';
+    const next = nextReward(d.stars);
+    const reward = next
+      ? `<div class="m-reward">★ ${d.stars} · Next unlock: <b>${escapeHtml(rewardName(next))}</b> at ★${next.stars} ›</div>`
+      : `<div class="m-reward">★ ${d.stars} · Every reward unlocked!</div>`;
+    this.missions.innerHTML = `<div class="m-title">Today's deliveries</div><ul>${rows}</ul><div class="m-bonus">${bonus}</div>${reward}`;
+    this.missions.querySelector('.m-reward')?.addEventListener('click', () => this.actions.open('rewards'));
   }
 }

@@ -33,6 +33,7 @@ const common = /* glsl */ `
 const compositeFragment = /* glsl */ `
   uniform sampler2D tDiffuse;
   uniform float dotSize;
+  uniform vec3 inkTint;
   ${common}
   void main() {
     vec4 c = texture2D(tDiffuse, vUv);
@@ -44,7 +45,7 @@ const compositeFragment = /* glsl */ `
     float radius = clamp((0.62 - lum) * 0.85, 0.0, 0.48);
     float aa = 0.6 / dotSize;
     float dots = 1.0 - smoothstep(radius - aa, radius + aa, d);
-    vec3 col = mix(c.rgb, c.rgb * vec3(0.42, 0.32, 0.55), dots * 0.55);
+    vec3 col = mix(c.rgb, c.rgb * inkTint, dots * 0.55);
     // Paper-white highlight dots in bright areas for the printed look.
     float hr = clamp((lum - 0.78) * 0.9, 0.0, 0.3);
     float hl = 1.0 - smoothstep(hr - aa, hr + aa, length(fract(q + 0.5) - 0.5));
@@ -81,6 +82,7 @@ export class PostFX {
     speed: { value: 0 },
     time: { value: 0 },
     flash: { value: 0 },
+    inkTint: { value: new THREE.Color(0.42, 0.32, 0.55) },
   };
   enabled = true;
 
@@ -103,6 +105,11 @@ export class PostFX {
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.composite);
     this.quad.frustumCulled = false;
     this.scene.add(this.quad);
+  }
+
+  /** Tint of the halftone shadow dots (themes set this). */
+  setInk(color: number): void {
+    this.uniforms.inkTint.value.set(color);
   }
 
   setSize(w: number, h: number, dpr: number): void {

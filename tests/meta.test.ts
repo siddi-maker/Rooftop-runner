@@ -252,3 +252,73 @@ describe('high scores and runs', () => {
     expect(s2.rank).toBe(1);
   });
 });
+
+describe('daily-delivery rewards', () => {
+  it('stars unlock cities and outfits along the track', async () => {
+    const { REWARD_TRACK, isUnlocked, nextReward, unlocksBetween, starsFor } = await import('../src/meta/rewards');
+    // Defaults are always available; everything else is locked at 0 stars.
+    expect(isUnlocked(0, 'city', 'dusk')).toBe(true);
+    expect(isUnlocked(0, 'outfit', 'classic')).toBe(true);
+    for (const r of REWARD_TRACK) {
+      expect(isUnlocked(r.stars - 1, r.kind, r.id)).toBe(false);
+      expect(isUnlocked(r.stars, r.kind, r.id)).toBe(true);
+    }
+    expect(isUnlocked(999, 'city', 'atlantis')).toBe(false);
+    // Thresholds rise and the track mixes cities and outfits.
+    for (let i = 1; i < REWARD_TRACK.length; i++) expect(REWARD_TRACK[i]!.stars).toBeGreaterThan(REWARD_TRACK[i - 1]!.stars);
+    expect(new Set(REWARD_TRACK.map((r) => r.kind))).toEqual(new Set(['city', 'outfit']));
+    expect(nextReward(0)).toEqual(REWARD_TRACK[0]);
+    expect(nextReward(10_000)).toBeNull();
+    expect(unlocksBetween(3, 9).map((r) => r.id)).toEqual(['sunrise', 'nightshift']);
+    expect(starsFor({ completed: [0, 2], reward: 0, bonus: false })).toBe(2);
+    expect(starsFor({ completed: [1], reward: 0, bonus: true })).toBe(2);
+  });
+
+  it('a full day of deliveries earns 4 stars and reports unlocks', async () => {
+    const meta = new Meta();
+    await meta.load();
+    meta.data.stars = 0;
+    let stars = 0;
+    const unlocked: string[] = [];
+    for (let i = 0; i < 50 && !meta.data.missions.bonusClaimed; i++) {
+      const s = meta.finishRun(
+        run({ parcels: 300, slides: 30, jumps: 60, distance: 5000, nearMisses: 20, powerups: 8, wallruns: 6, score: 20000, laneChanges: 150 }),
+      );
+      stars += s.stars;
+      unlocked.push(...s.unlocked.map((r) => r.id));
+    }
+    expect(stars).toBe(4);
+    expect(meta.data.stars).toBe(4);
+    expect(unlocked).toEqual(['trackstar', 'sunrise']);
+  });
+
+  it('equips only unlocked items and dresses the courier', async () => {
+    const meta = new Meta();
+    await meta.load();
+    meta.data.stars = 2;
+    expect(meta.equip('city', 'neon')).toBe(false);
+    expect(meta.equip('outfit', 'trackstar')).toBe(true);
+    expect(meta.data.outfit).toBe('trackstar');
+    expect(meta.look.jacket).toBe(0xe8322b);
+    // The courier's own headwear and skin stay.
+    const dash = CHARACTERS.find((c) => c.id === 'dash')!;
+    expect(meta.look.hat).toBe(dash.look.hat);
+    expect(meta.look.skin).toBe(dash.look.skin);
+  });
+
+  it('v2 saves migrate with stars for missions already completed', () => {
+    const s = migrate({ version: 2, parcels: 10, stats: { missionsCompleted: 7, dailyBonuses: 2 } });
+    expect(s.stars).toBe(9);
+    expect(s.city).toBe('dusk');
+    expect(s.outfit).toBe('classic');
+  });
+
+  it('falls back to defaults if an equipped item is locked or unknown', () => {
+    const s = migrate({ version: SAVE_VERSION, stars: 3, city: 'neon', outfit: 'disco' });
+    expect(s.city).toBe('dusk');
+    expect(s.outfit).toBe('classic');
+    const ok = migrate({ version: SAVE_VERSION, stars: 12, city: 'neon', outfit: 'nightshift' });
+    expect(ok.city).toBe('neon');
+    expect(ok.outfit).toBe('nightshift');
+  });
+});

@@ -9,7 +9,9 @@ import { PostFX } from './post';
 import { OBSTACLE_COLORS, obstacleGeometry, parcelGeometry } from './props';
 import { ROOF_WIDTH, Scenery } from './scenery';
 import { Sky } from './sky';
-import { PALETTE, ToonInstanced, addOutline, toonMaterial } from './toon';
+import { type Theme, THEMES } from './themes';
+import { Weather } from './weather';
+import { ToonInstanced, addOutline, toonMaterial } from './toon';
 
 const MAX_PER_KIND = 64;
 const MAX_ROOFS = 64;
@@ -68,6 +70,13 @@ export class Renderer {
   private deadT = 0;
   private quality: Quality = 'high';
   private origin = 0;
+  private hemi = new THREE.HemisphereLight();
+  private key = new THREE.DirectionalLight();
+  private rim = new THREE.DirectionalLight();
+  private rampMat = toonMaterial(0xa0788a);
+  private weather: Weather;
+  private theme: Theme = THEMES.dusk as Theme;
+  private lastOrigin = 0;
   /** Dynamic resolution: 1 = full (capped) DPR; drops when frames run long. */
   private resScale = 1;
   private frameAcc = 0;
@@ -77,22 +86,19 @@ export class Renderer {
 
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-    this.renderer.setClearColor(PALETTE.skyTop);
-    this.scene.fog = new THREE.Fog(PALETTE.fog, 70, 230);
+    this.scene.fog = new THREE.Fog(0x000000, 70, 230);
 
-    this.scene.add(new THREE.HemisphereLight(0xffd9b0, 0x4a2a6a, 1.2));
-    const key = new THREE.DirectionalLight(0xffc48a, 2.2);
-    key.position.set(-5, 9, 7);
-    this.scene.add(key);
-    const rim = new THREE.DirectionalLight(0xff7ac8, 0.8);
-    rim.position.set(6, 3, -8);
-    this.scene.add(rim);
+    this.scene.add(this.hemi);
+    this.key.position.set(-5, 9, 7);
+    this.scene.add(this.key);
+    this.rim.position.set(6, 3, -8);
+    this.scene.add(this.rim);
     this.scene.add(this.sky.group);
 
     this.scenery = new Scenery(this.scene);
     const box = new THREE.BoxGeometry(1, 1, 1);
     this.roofs = new ToonInstanced(this.scene, box, this.scenery.buildingMat, MAX_ROOFS, 0.005);
-    this.ramps = new ToonInstanced(this.scene, box, toonMaterial(0xa0788a), MAX_ROOFS, 0.008);
+    this.ramps = new ToonInstanced(this.scene, box, this.rampMat, MAX_ROOFS, 0.008);
     this.obstacles = {
       aircon: new ToonInstanced(this.scene, obstacleGeometry('aircon'), toonMaterial(OBSTACLE_COLORS.aircon), MAX_PER_KIND),
       pipe: new ToonInstanced(this.scene, obstacleGeometry('pipe'), toonMaterial(OBSTACLE_COLORS.pipe), MAX_PER_KIND),
@@ -139,6 +145,8 @@ export class Renderer {
     this.scene.add(this.player);
 
     this.post = new PostFX(this.renderer);
+    this.weather = new Weather(this.scene);
+    this.setTheme(THEMES.dusk as Theme);
     this.camera.position.set(0, 4.8, 7.5);
     this.resize();
   }
@@ -148,6 +156,28 @@ export class Renderer {
     this.courier.dispose();
     this.courier = new Courier(look);
     this.player.add(this.courier.root);
+  }
+
+  /** Switches the city environment (sky, buildings, lights, weather). */
+  setTheme(t: Theme): void {
+    this.theme = t;
+    this.renderer.setClearColor(t.sky.top);
+    const fog = this.scene.fog as THREE.Fog;
+    fog.color.set(t.fog);
+    fog.near = t.fogNear;
+    fog.far = t.fogFar;
+    this.hemi.color.set(t.hemi.sky);
+    this.hemi.groundColor.set(t.hemi.ground);
+    this.hemi.intensity = t.hemi.intensity;
+    this.key.color.set(t.key.color);
+    this.key.intensity = t.key.intensity;
+    this.rim.color.set(t.rim.color);
+    this.rim.intensity = t.rim.intensity;
+    this.rampMat.color.set(t.ramp);
+    this.sky.setTheme(t);
+    this.scenery.setTheme(t);
+    this.post.setInk(t.ink);
+    this.weather.setKind(t.weather);
   }
 
   setQuality(q: Quality): void {
@@ -275,7 +305,7 @@ export class Renderer {
       s.set(ROOF_WIDTH, BUILDING_DEPTH, len);
       q.identity();
       this.roofs.setMatrixAt(r, m.compose(v, q, s));
-      this.roofs.setColorAt(r++, c.set(PALETTE.roof));
+      this.roofs.setColorAt(r++, c.set(this.theme.roof));
       if (g.h0 !== g.h1) {
         const dh = g.h1 - g.h0;
         const slen = Math.sqrt(len * len + dh * dh);
@@ -343,6 +373,9 @@ export class Renderer {
     for (const rot of this.rotors) rot.rotation.y = this.time * 40;
 
     this.updateCamera(game, frameDt);
+    const forward = Math.max(0, origin - this.lastOrigin);
+    this.lastOrigin = origin;
+    this.weather.update(frameDt, forward < 50 ? forward : 0, this.camera.position.x, this.camera.position.y);
     this.sky.update(this.camera, game.distance, this.camera.position.x);
 
     const speed01 = Math.max(0, Math.min(1, (game.speed - 17) / (SPEED_MAX - 17))) + (p.drone ? 0.6 : 0);

@@ -9,8 +9,7 @@ export const ROOF_WIDTH = 9.4;
 const SLICE = 18;
 const BEHIND = 30;
 const AHEAD = 230;
-const BUILDING_COLORS = [0x5b4466, 0x6e4a5e, 0x4a3a5e, 0x7a5168, 0x3f4a6b, 0x6a5a7a];
-const BULB_COLORS = [0xffd27a, 0xff8fb1, 0x8fe9ff, 0xfff1c2, 0xffb36b];
+import { type Theme, THEMES } from './themes';
 
 function hash(n: number, salt: number): number {
   let x = Math.imul(n ^ (salt * 0x9e3779b1), 0x85ebca6b);
@@ -44,13 +43,16 @@ export class Scenery {
   private s = new THREE.Vector3();
   private c = new THREE.Color();
   readonly buildingMat = buildingMaterial();
+  private theme: Theme = THEMES.dusk as Theme;
+  private lipMat = toonMaterial(0x9a7a8c);
+  private corniceMat = toonMaterial(0x8a6878);
 
   constructor(scene: THREE.Scene) {
     const box = new THREE.BoxGeometry(1, 1, 1);
     this.buildings = new ToonInstanced(scene, box, this.buildingMat, 64, 0.006);
     this.antennas = new ToonInstanced(scene, box, toonMaterial(0x2c2440), 64, 0.02);
-    this.lips = new ToonInstanced(scene, box, toonMaterial(0x9a7a8c), 96, 0.012);
-    this.cornices = new ToonInstanced(scene, box, toonMaterial(0x8a6878), 140, 0.006);
+    this.lips = new ToonInstanced(scene, box, this.lipMat, 96, 0.012);
+    this.cornices = new ToonInstanced(scene, box, this.corniceMat, 140, 0.006);
     this.roofTanks = new ToonInstanced(scene, obstacleGeometry('tank'), toonMaterial(0x5a78a8), 48, 0.01);
     this.roofUnits = new ToonInstanced(scene, obstacleGeometry('aircon'), toonMaterial(0xa9b2bd), 64, 0.01);
     this.poles = new ToonInstanced(scene, box, toonMaterial(0x2c2440), 64, null);
@@ -86,6 +88,17 @@ export class Scenery {
     this.applyBrandTextures();
     // Redraw once the comic font has loaded so the brand names use it.
     if ('fonts' in document) void document.fonts.load('76px "Bangers"').then(() => this.applyBrandTextures());
+  }
+
+  setTheme(t: Theme): void {
+    this.theme = t;
+    const u = this.buildingMat.userData;
+    u.uWindow.value.set(t.windows);
+    u.uLit.value = t.windowsLit;
+    u.uSnow.value = t.roofSnow;
+    this.lipMat.color.set(t.parapet);
+    this.corniceMat.color.set(t.cornice);
+    (this.street.material as THREE.MeshBasicMaterial).color.set(t.street);
   }
 
   private applyBrandTextures(): void {
@@ -127,7 +140,8 @@ export class Scenery {
           v.set(x, (h + bottom) / 2, -(zc - origin));
           s.set(w, h - bottom, d);
           this.buildings.setMatrixAt(b, m.compose(v, q, s));
-          this.buildings.setColorAt(b++, c.set(BUILDING_COLORS[Math.floor(hash(k, salt + 6) * BUILDING_COLORS.length)] as number));
+          const pal = this.theme.buildings;
+          this.buildings.setColorAt(b++, c.set(pal[Math.floor(hash(k, salt + 6) * pal.length)] as number));
           // Cornice: a slightly wider cap breaks up the plain box silhouette.
           if (co < 138) {
             v.set(x, h + 0.25, -(zc - origin));
@@ -205,7 +219,8 @@ export class Scenery {
             v.set(sd * edge, top - 0.9 * 4 * t * (1 - t), -(z0 + stepZ * t - origin));
             s.set(1, 1, 1);
             this.bulbs.setMatrixAt(n, m.compose(v, q, s));
-            this.bulbs.setColorAt(n++, c.set(BULB_COLORS[(j + i) % BULB_COLORS.length] as number));
+            const bulbs = this.theme.bulbs;
+            this.bulbs.setColorAt(n++, c.set(bulbs[(j + i) % bulbs.length] as number));
           }
         }
       }

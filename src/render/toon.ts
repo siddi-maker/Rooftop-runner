@@ -165,12 +165,27 @@ export class ToonInstanced {
  * Window positions are anchored to absolute world z via `uOrigin`, so they do not slide
  * as the world is re-centred on the player each frame.
  */
-export function buildingMaterial(): THREE.MeshToonMaterial & { userData: { uOrigin: { value: number } } } {
-  const m = toonMaterial(0xffffff) as THREE.MeshToonMaterial & { userData: { uOrigin: { value: number } } };
-  const uOrigin = { value: 0 };
-  m.userData.uOrigin = uOrigin;
+export interface BuildingUniforms {
+  uOrigin: { value: number };
+  /** Lit window colour. */
+  uWindow: { value: THREE.Color };
+  /** Fraction of windows lit (0..1). */
+  uLit: { value: number };
+  /** Blend of roof tops toward snow white. */
+  uSnow: { value: number };
+}
+
+export function buildingMaterial(): THREE.MeshToonMaterial & { userData: BuildingUniforms } {
+  const m = toonMaterial(0xffffff) as THREE.MeshToonMaterial & { userData: BuildingUniforms };
+  const u: BuildingUniforms = {
+    uOrigin: { value: 0 },
+    uWindow: { value: new THREE.Color(0xffc76b) },
+    uLit: { value: 0.38 },
+    uSnow: { value: 0 },
+  };
+  Object.assign(m.userData, u);
   m.onBeforeCompile = (shader) => {
-    shader.uniforms.uOrigin = uOrigin;
+    Object.assign(shader.uniforms, u);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNormal;')
       .replace(
@@ -192,6 +207,9 @@ export function buildingMaterial(): THREE.MeshToonMaterial & { userData: { uOrig
         varying vec3 vWPos;
         varying vec3 vWNormal;
         uniform float uOrigin;
+        uniform vec3 uWindow;
+        uniform float uLit;
+        uniform float uSnow;
         float hash12(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`,
       )
       .replace(
@@ -202,13 +220,14 @@ export function buildingMaterial(): THREE.MeshToonMaterial & { userData: { uOrig
           vec2 cell = vec2(u / 2.4, vWPos.y / 3.2);
           vec2 f = fract(cell);
           float win = step(0.25, f.x) * step(f.x, 0.75) * step(0.3, f.y) * step(f.y, 0.75);
-          float lit = step(0.62, hash12(floor(cell) + floor(vWNormal.xz * 3.0)));
+          float lit = step(1.0 - uLit, hash12(floor(cell) + floor(vWNormal.xz * 3.0)));
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.55, win);
-          totalEmissiveRadiance += win * lit * vec3(1.0, 0.78, 0.42) * 0.85;
+          totalEmissiveRadiance += win * lit * uWindow * 0.85;
         } else {
           // Roof top: subtle tar-paper stripes.
           float s = step(0.92, fract((uOrigin - vWPos.z) / 3.0));
           diffuseColor.rgb *= 1.0 - s * 0.12;
+          if (vWNormal.y > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.96, 1.0), uSnow);
         }`,
       );
   };

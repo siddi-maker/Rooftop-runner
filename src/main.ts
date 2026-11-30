@@ -8,6 +8,8 @@ import { FixedLoop } from './game/loop';
 import { bindKeyboard } from './input/keyboard';
 import { bindTouch, preventBrowserGestures } from './input/touch';
 import { characterById } from './meta/characters';
+import { dress } from './meta/rewards';
+import { themeById } from './render/themes';
 import { Meta } from './meta/meta';
 import { setupPwa } from './pwa';
 import { Renderer } from './render/renderer';
@@ -27,19 +29,25 @@ await meta.load();
 
 const ui = new UI(uiRoot, game, meta, {
   interact: () => audio.unlock(),
-  previewCharacter: (id) => renderer.setLook(characterById(id).look),
+  previewCharacter: (id) => renderer.setLook(dress(characterById(id).look, meta.data.outfit)),
 });
 
 // Apply settings now and whenever they change.
 let appliedLook = '';
+let appliedCity = '';
 function applySettings(): void {
-  const s = meta.data.settings;
-  audio.setSfx(s.sound);
-  audio.setMusic(s.music);
-  renderer.setQuality(s.quality);
-  if (appliedLook !== meta.data.selected) {
-    appliedLook = meta.data.selected;
+  const d = meta.data;
+  audio.setSfx(d.settings.sound);
+  audio.setMusic(d.settings.music);
+  renderer.setQuality(d.settings.quality);
+  const lookKey = `${d.selected}/${d.outfit}`;
+  if (appliedLook !== lookKey) {
+    appliedLook = lookKey;
     renderer.setLook(meta.look);
+  }
+  if (appliedCity !== d.city) {
+    appliedCity = d.city;
+    renderer.setTheme(themeById(d.city));
   }
 }
 meta.onChange(applySettings);

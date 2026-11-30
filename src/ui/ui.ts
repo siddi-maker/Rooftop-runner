@@ -4,6 +4,7 @@ import type { Meta, RunSummary } from '../meta/meta';
 import { button, el, toast } from './dom';
 import { MenuScreen } from './menu';
 import { ResultsScreen } from './results';
+import { RewardsScreen } from './rewards';
 import { ScoresScreen } from './scores';
 import { SettingsScreen } from './settings';
 import { ShopScreen } from './shop';
@@ -25,7 +26,7 @@ const PICKUP_WORDS: Record<PowerKind, string> = {
   x2: 'DOUBLE!',
 };
 
-type Overlay = 'shop' | 'scores' | 'settings' | null;
+type Overlay = 'shop' | 'scores' | 'settings' | 'rewards' | null;
 
 export interface UIHooks {
   /** First user interaction (audio unlock). */
@@ -42,6 +43,7 @@ export class UI {
   private shop: ShopScreen;
   private scores: ScoresScreen;
   private settings: SettingsScreen;
+  private rewards: RewardsScreen;
   private results: ResultsScreen;
   private overlay: Overlay = null;
   private scoreEl: HTMLElement;
@@ -68,6 +70,7 @@ export class UI {
     this.shop = new ShopScreen(meta, back, (id) => hooks.previewCharacter(id));
     this.scores = new ScoresScreen(meta, back);
     this.settings = new SettingsScreen(meta, back);
+    this.rewards = new RewardsScreen(meta, back);
     this.results = new ResultsScreen(meta, () => this.play(), () => game.toMenu());
 
     // Pause
@@ -111,6 +114,7 @@ export class UI {
       this.shop.root,
       this.scores.root,
       this.settings.root,
+      this.rewards.root,
     );
 
     game.on((e) => {
@@ -203,6 +207,7 @@ export class UI {
     this.shop.root.classList.toggle('active', menuish && this.overlay === 'shop');
     this.scores.root.classList.toggle('active', menuish && this.overlay === 'scores');
     this.settings.root.classList.toggle('active', menuish && this.overlay === 'settings');
+    this.rewards.root.classList.toggle('active', menuish && this.overlay === 'rewards');
     this.pause.classList.toggle('active', state === 'paused');
     this.results.root.classList.toggle('active', state === 'gameover');
     this.hud.classList.toggle('active', state === 'playing' || state === 'dying' || state === 'paused');

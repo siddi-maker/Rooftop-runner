@@ -1,12 +1,13 @@
 import { MAX_UPGRADE_LEVEL, type PowerKind, type UpgradeLevels } from '../game/powerups';
 import { CHARACTERS, DEFAULT_CHARACTER } from './characters';
+import { CITIES, DEFAULT_CITY, DEFAULT_OUTFIT, OUTFITS, isUnlocked } from './rewards';
 
 /**
  * Save data schema. Bump SAVE_VERSION when the shape changes and add a migration step in
  * `migrate`. Old saves are upgraded one version at a time; everything is then sanitised
  * so a hand-edited or partially corrupt file can never crash the game.
  */
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 export const MAX_HIGH_SCORES = 10;
 
 export interface HighScore {
@@ -63,6 +64,11 @@ export interface SaveData {
   highScores: HighScore[];
   stats: Stats;
   missions: MissionState;
+  /** ★ stars from daily deliveries; they unlock cities and outfits. */
+  stars: number;
+  /** Equipped outfit and city (must be unlocked). */
+  outfit: string;
+  city: string;
   settings: Settings;
 }
 
@@ -99,6 +105,9 @@ export function defaultSave(): SaveData {
     highScores: [],
     stats: defaultStats(),
     missions: { date: '', progress: [0, 0, 0], done: [false, false, false], bonusClaimed: false },
+    stars: 0,
+    outfit: DEFAULT_OUTFIT,
+    city: DEFAULT_CITY,
     settings: defaultSettings(),
   };
 }
@@ -129,8 +138,19 @@ function v1to2(d: Json): Json {
   };
 }
 
+/**
+ * v3 adds the daily-delivery reward track. Players keep credit for missions they had
+ * already finished: one star per mission and one per daily bonus.
+ */
+function v2to3(d: Json): Json {
+  const st = isObj(d.stats) ? d.stats : {};
+  const done = num(st.missionsCompleted, 0) + num(st.dailyBonuses, 0);
+  return { ...d, version: 3, stars: Math.floor(done), outfit: DEFAULT_OUTFIT, city: DEFAULT_CITY };
+}
+
 const MIGRATIONS: Record<number, (d: Json) => Json> = {
   1: v1to2,
+  2: v2to3,
 };
 
 /**
@@ -219,6 +239,10 @@ export function sanitize(d: Json): SaveData {
     leftHanded: bool(se.leftHanded, def.settings.leftHanded),
   };
 
+  const stars = int(d.stars, 0);
+  const outfitOk = typeof d.outfit === 'string' && OUTFITS.some((o) => o.id === d.outfit) && isUnlocked(stars, 'outfit', d.outfit);
+  const cityOk = typeof d.city === 'string' && CITIES.some((c) => c.id === d.city) && isUnlocked(stars, 'city', d.city);
+
   return {
     version: SAVE_VERSION,
     parcels: int(d.parcels, 0),
@@ -228,6 +252,9 @@ export function sanitize(d: Json): SaveData {
     highScores,
     stats,
     missions,
+    stars,
+    outfit: outfitOk ? (d.outfit as string) : DEFAULT_OUTFIT,
+    city: cityOk ? (d.city as string) : DEFAULT_CITY,
     settings,
   };
 }
