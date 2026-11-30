@@ -29,8 +29,10 @@ describe('power-up state', () => {
     s.tick(BASE_DURATION.x2 + 0.01);
     expect(s.multiplier).toBe(1);
     s.activate('shield', levels);
-    s.tick(1000);
+    s.tick(BASE_DURATION.shield - 1);
     expect(s.shield).toBe(true);
+    s.tick(1.01);
+    expect(s.shield).toBe(false);
   });
 });
 

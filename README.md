@@ -3,8 +3,8 @@
 An original 3D endless runner: a courier parkouring across city rooftops at dusk.
 Built with Vite + TypeScript + Three.js, shipped as an offline-capable PWA on GitHub Pages.
 
-> Status: **Milestone 3 – look and feel** (toon shading, outlines, halftone, dusk sky,
-> effects, synthesised audio). Meta-progression and PWA polish come in later milestones.
+> Status: **Milestone 4 – meta progression** (save system, shop, couriers, daily missions,
+> high scores, settings, export/import). PWA polish comes in the final milestone.
 
 ## Gameplay
 
@@ -37,6 +37,22 @@ npm run preview    # serve the production build
    deploys. It can also be started by hand from the Actions tab (*Run workflow*).
 3. The game is served at `https://<user>.github.io/<repo>/`. The workflow passes the real
    repository name as the Vite `base`, so the path casing always matches.
+
+## Progression and saves
+
+- **Parcels** you collect go into your wallet. Spend them in the **Shop** on power-up
+  upgrades (5 levels, each adds 20% duration) and on five couriers – Dash, Juno, Pixel,
+  Rook and Nyx – which are purely cosmetic.
+- **Daily deliveries**: three missions that rotate at local midnight (e.g. "Collect 300
+  parcels", "Slide 20 times", "Run 600m in one run"). Each pays parcels; finishing all three
+  pays a 1,000-parcel bonus.
+- **Scores**: a local top-10 table and lifetime stats.
+- **Settings**: sound, music, haptics (where the device supports vibration), graphics
+  quality (low/high) and a left-handed HUD.
+- **Saves** live in IndexedDB on the device, with a versioned schema and migrations, and the
+  game asks the browser for persistent storage. Use **Settings → Export save** to download a
+  JSON backup and **Import save** to restore it on a new phone (or after iOS clears website
+  data).
 
 ## Art and audio
 

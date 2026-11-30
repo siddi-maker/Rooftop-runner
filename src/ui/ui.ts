@@ -1,5 +1,14 @@
 import type { Game, GameState } from '../game/game';
 import type { PowerKind } from '../game/powerups';
+import type { Meta, RunSummary } from '../meta/meta';
+import { button, el } from './dom';
+import { MenuScreen } from './menu';
+import { ResultsScreen } from './results';
+import { ScoresScreen } from './scores';
+import { SettingsScreen } from './settings';
+import { ShopScreen } from './shop';
+
+export { setClickSound } from './dom';
 
 const POWER_LABEL: Record<PowerKind, string> = {
   magnet: 'Magnet',
@@ -7,19 +16,6 @@ const POWER_LABEL: Record<PowerKind, string> = {
   drone: 'Drone',
   x2: '2x',
 };
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = ''): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (html) e.innerHTML = html;
-  return e;
-}
-
-let clickSound: () => void = () => {};
-/** Hook for the UI click sound (set by main once audio exists). */
-export function setClickSound(fn: () => void): void {
-  clickSound = fn;
-}
 
 const NEAR_MISS_WORDS = ['NICE!', 'WHOOSH!', 'CLOSE ONE!', 'SWEET!', 'ZOOM!'];
 const PICKUP_WORDS: Record<PowerKind, string> = {
@@ -29,27 +25,27 @@ const PICKUP_WORDS: Record<PowerKind, string> = {
   x2: 'DOUBLE!',
 };
 
-function button(label: string, cls: string, onClick: () => void): HTMLButtonElement {
-  const b = el('button', `btn ${cls}`, label);
-  b.type = 'button';
-  b.addEventListener('click', (e) => {
-    e.stopPropagation();
-    b.blur();
-    clickSound();
-    onClick();
-  });
-  // Don't let a tap on a button also count as a swipe start on the canvas.
-  b.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
-  return b;
+type Overlay = 'shop' | 'scores' | 'settings' | null;
+
+export interface UIHooks {
+  /** First user interaction (audio unlock). */
+  interact(): void;
+  /** Courier changed in the shop. */
+  previewCharacter(id: string): void;
 }
 
-/** HTML overlay screens. */
+/** HTML overlay: HUD, pause, menu, shop, scores, settings and results. */
 export class UI {
-  private screens: Record<string, HTMLElement> = {};
   private hud: HTMLElement;
+  private pause: HTMLElement;
+  private menu: MenuScreen;
+  private shop: ShopScreen;
+  private scores: ScoresScreen;
+  private settings: SettingsScreen;
+  private results: ResultsScreen;
+  private overlay: Overlay = null;
   private scoreEl: HTMLElement;
   private distEl: HTMLElement;
-  private resultEl: HTMLElement;
   private parcelEl: HTMLElement;
   private multEl: HTMLElement;
   private powerEls: Record<PowerKind, { row: HTMLElement; bar: HTMLElement }>;
@@ -59,32 +55,27 @@ export class UI {
   private lastParcels = -1;
   private lastMult = -1;
 
-  constructor(root: HTMLElement, private game: Game, private onFirstInteraction: () => void) {
-    // Menu
-    const menu = el('div', 'screen menu');
-    menu.append(
-      el('h1', 'logo', 'Rooftop<br/>Runner'),
-      button('Play', '', () => this.play()),
-      el('div', 'menu-hint', 'Swipe ← → to switch lanes, ↑ to jump, ↓ to slide.<br/>Keyboard: arrows / WASD, Space, P to pause.'),
-    );
+  constructor(
+    private root: HTMLElement,
+    private game: Game,
+    private meta: Meta,
+    private hooks: UIHooks,
+  ) {
+    const back = (): void => this.setOverlay(null);
+    this.menu = new MenuScreen(meta, { play: () => this.play(), open: (s) => this.setOverlay(s) });
+    this.shop = new ShopScreen(meta, back, (id) => hooks.previewCharacter(id));
+    this.scores = new ScoresScreen(meta, back);
+    this.settings = new SettingsScreen(meta, back);
+    this.results = new ResultsScreen(meta, () => this.play(), () => game.toMenu());
+
     // Pause
-    const pause = el('div', 'screen dim');
-    pause.append(
+    this.pause = el('div', 'screen dim');
+    this.pause.append(
       el('h2', '', 'Paused'),
       button('Resume', '', () => game.resume()),
       button('Restart', 'secondary', () => this.play()),
       button('Menu', 'secondary', () => game.toMenu()),
     );
-    // Game over
-    const over = el('div', 'screen dim');
-    this.resultEl = el('div', 'stat');
-    over.append(
-      el('h2', '', 'Wiped Out!'),
-      this.resultEl,
-      button('Run Again', '', () => this.play()),
-      button('Menu', 'secondary', () => game.toMenu()),
-    );
-    this.screens = { menu, paused: pause, gameover: over };
 
     // HUD
     this.hud = el('div', 'hud');
@@ -110,7 +101,16 @@ export class UI {
     this.popups = el('div', 'popups');
     this.hud.append(scoreBox, pauseBtn, powers, this.popups);
 
-    root.append(this.hud, menu, pause, over);
+    root.append(
+      this.hud,
+      this.menu.root,
+      this.pause,
+      this.results.root,
+      this.shop.root,
+      this.scores.root,
+      this.settings.root,
+    );
+
     game.on((e) => {
       switch (e.type) {
         case 'state':
@@ -135,23 +135,44 @@ export class UI {
           break;
       }
     });
+    meta.onChange(() => this.applyLayout());
+    this.applyLayout();
     this.show(game.state);
   }
 
+  private applyLayout(): void {
+    document.body.classList.toggle('left-handed', this.meta.data.settings.leftHanded);
+  }
+
   private play(): void {
-    this.onFirstInteraction();
+    this.hooks.interact();
+    this.overlay = null;
+    this.game.upgrades = { ...this.meta.data.upgrades };
     this.game.start();
   }
 
+  private setOverlay(o: Overlay): void {
+    this.hooks.interact();
+    this.overlay = o;
+    if (o === 'settings') this.settings.render();
+    this.show(this.game.state);
+  }
+
+  /** Called by main once the run has been recorded. */
+  showResults(s: RunSummary): void {
+    this.results.show(s);
+  }
+
   show(state: GameState): void {
-    for (const [k, s] of Object.entries(this.screens)) s.classList.toggle('active', k === state);
+    const menuish = state === 'menu';
+    this.menu.root.classList.toggle('active', menuish && this.overlay === null);
+    this.shop.root.classList.toggle('active', menuish && this.overlay === 'shop');
+    this.scores.root.classList.toggle('active', menuish && this.overlay === 'scores');
+    this.settings.root.classList.toggle('active', menuish && this.overlay === 'settings');
+    this.pause.classList.toggle('active', state === 'paused');
+    this.results.root.classList.toggle('active', state === 'gameover');
     this.hud.classList.toggle('active', state === 'playing' || state === 'dying' || state === 'paused');
-    if (state === 'gameover') {
-      const r = this.game.result();
-      this.resultEl.innerHTML =
-        `Score<br/><b>${r.score.toLocaleString()}</b><br/>${r.distance.toLocaleString()} m · ` +
-        `${r.parcels} parcels<br/><small>Near misses ${r.nearMisses} · best combo x${r.bestCombo}</small>`;
-    }
+    if (state !== 'playing' && state !== 'dying') this.popups.replaceChildren();
   }
 
   /** Short comic-style text burst over the play area. */
@@ -165,17 +186,17 @@ export class UI {
 
   /** Called every frame; only touches the DOM when values change. */
   update(): void {
-    const s = this.game.score;
+    const g = this.game;
+    const s = g.score;
     if (s !== this.lastScore) {
       this.lastScore = s;
       this.scoreEl.textContent = String(s);
     }
-    const d = Math.floor(this.game.distance);
+    const d = Math.floor(g.distance);
     if (d !== this.lastDist) {
       this.lastDist = d;
       this.distEl.textContent = `${d} m`;
     }
-    const g = this.game;
     if (g.parcels !== this.lastParcels) {
       this.lastParcels = g.parcels;
       this.parcelEl.textContent = String(g.parcels);
@@ -188,7 +209,7 @@ export class UI {
     this.setPower('magnet', pw.magnet / pw.total.magnet);
     this.setPower('x2', pw.x2 / pw.total.x2);
     this.setPower('drone', g.player.drone ? Math.max(0.02, pw.drone / pw.total.drone) : 0);
-    this.setPower('shield', pw.shield ? 1 : 0);
+    this.setPower('shield', Math.min(1, pw.shieldTime / pw.total.shield));
   }
 
   private setPower(k: PowerKind, frac: number): void {
@@ -196,5 +217,9 @@ export class UI {
     const on = frac > 0;
     if (e.row.classList.contains('on') !== on) e.row.classList.toggle('on', on);
     if (on) e.bar.style.transform = `scaleX(${frac.toFixed(3)})`;
+  }
+
+  get rootEl(): HTMLElement {
+    return this.root;
   }
 }

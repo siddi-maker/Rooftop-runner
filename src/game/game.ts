@@ -233,9 +233,11 @@ export class Game {
     const pw = this.power;
     const hadMagnet = pw.magnet > 0;
     const hadX2 = pw.x2 > 0;
+    const hadShield = pw.shield;
     pw.tick(dt);
     if (hadMagnet && pw.magnet <= 0) this.emit({ type: 'powerdown', kind: 'magnet' });
     if (hadX2 && pw.x2 <= 0) this.emit({ type: 'powerdown', kind: 'x2' });
+    if (hadShield && !pw.shield) this.emit({ type: 'powerdown', kind: 'shield' });
     if (this.grace > 0) this.grace = Math.max(0, this.grace - dt);
     if (this.comboTimer > 0) {
       this.comboTimer -= dt;

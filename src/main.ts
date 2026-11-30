@@ -7,6 +7,8 @@ import { Game } from './game/game';
 import { FixedLoop } from './game/loop';
 import { bindKeyboard } from './input/keyboard';
 import { bindTouch, preventBrowserGestures } from './input/touch';
+import { characterById } from './meta/characters';
+import { Meta } from './meta/meta';
 import { Renderer } from './render/renderer';
 import { UI, setClickSound } from './ui/ui';
 
@@ -19,7 +21,33 @@ const audio = new AudioEngine();
 const sfx = new Sfx(audio);
 const music = new Music(audio);
 
-const ui = new UI(uiRoot, game, () => audio.unlock());
+const meta = new Meta();
+await meta.load();
+
+const ui = new UI(uiRoot, game, meta, {
+  interact: () => audio.unlock(),
+  previewCharacter: (id) => renderer.setLook(characterById(id).look),
+});
+
+// Apply settings now and whenever they change.
+let appliedLook = '';
+function applySettings(): void {
+  const s = meta.data.settings;
+  audio.setSfx(s.sound);
+  audio.setMusic(s.music);
+  renderer.setQuality(s.quality);
+  if (appliedLook !== meta.data.selected) {
+    appliedLook = meta.data.selected;
+    renderer.setLook(meta.look);
+  }
+}
+meta.onChange(applySettings);
+applySettings();
+
+function buzz(ms: number | number[]): void {
+  if (meta.data.settings.haptics && 'vibrate' in navigator) navigator.vibrate(ms);
+}
+
 setClickSound(() => {
   audio.unlock();
   sfx.click();
@@ -35,6 +63,7 @@ game.on((e) => {
   renderer.onEvent(game, e);
   switch (e.type) {
     case 'state':
+      if (e.state === 'gameover') ui.showResults(meta.finishRun(game.result()));
       if (e.state === 'playing') {
         if (game.runTime === 0) music.restart();
         else music.start();
@@ -62,21 +91,25 @@ game.on((e) => {
       break;
     case 'powerup':
       sfx.powerup(e.kind);
+      buzz(20);
       break;
     case 'powerdown':
       sfx.powerdown();
       break;
     case 'shield':
       sfx.shield();
+      buzz([30, 30, 30]);
       break;
     case 'nearMiss':
       sfx.nearMiss(e.combo);
+      buzz(12);
       break;
     case 'wallrun':
       sfx.wallrun();
       break;
     case 'hit':
       sfx.hit();
+      buzz(80);
       break;
   }
 });
@@ -86,7 +119,10 @@ bindTouch(canvas, (a) => game.input(a));
 bindKeyboard(
   (a) => {
     if (game.state === 'playing') game.input(a);
-    else if ((game.state === 'menu' || game.state === 'gameover') && a === 'up') game.start();
+    else if (game.state === 'gameover' && a === 'up') {
+      game.upgrades = { ...meta.data.upgrades };
+      game.start();
+    }
   },
   () => (game.state === 'playing' ? game.pause() : game.resume()),
 );
@@ -116,4 +152,4 @@ const loop = new FixedLoop(
 );
 loop.start();
 
-if (import.meta.env.DEV) Object.assign(window, { game, renderer, audio });
+if (import.meta.env.DEV) Object.assign(window, { game, renderer, audio, meta });

@@ -143,6 +143,7 @@ export class Renderer {
   }
 
   setQuality(q: Quality): void {
+    if (q === this.quality) return;
     this.quality = q;
     this.post.enabled = q === 'high';
     this.resize();

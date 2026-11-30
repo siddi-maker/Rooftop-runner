@@ -1,9 +1,10 @@
 export type PowerKind = 'magnet' | 'shield' | 'drone' | 'x2';
 export const POWER_KINDS: readonly PowerKind[] = ['magnet', 'shield', 'drone', 'x2'];
 
-/** Base durations in seconds (shield lasts until it absorbs a hit). */
-export const BASE_DURATION: Record<Exclude<PowerKind, 'shield'>, number> = {
+/** Base durations in seconds. The shield also ends early when it absorbs a hit. */
+export const BASE_DURATION: Record<PowerKind, number> = {
   magnet: 8,
+  shield: 15,
   drone: 4,
   x2: 10,
 };
@@ -13,7 +14,7 @@ export const UPGRADE_STEP = 0.2;
 
 export type UpgradeLevels = Record<PowerKind, number>;
 
-export function durationFor(kind: Exclude<PowerKind, 'shield'>, level: number): number {
+export function durationFor(kind: PowerKind, level: number): number {
   const l = Math.max(0, Math.min(MAX_UPGRADE_LEVEL, level));
   return BASE_DURATION[kind] * (1 + UPGRADE_STEP * l);
 }
@@ -30,22 +31,27 @@ export class PowerState {
   magnet = 0;
   x2 = 0;
   drone = 0;
-  shield = false;
+  /** Seconds of shield left (0 = no shield). */
+  shieldTime = 0;
   /** Total duration of the current activation, for HUD progress bars. */
-  readonly total: Record<Exclude<PowerKind, 'shield'>, number> = { magnet: 1, x2: 1, drone: 1 };
+  readonly total: Record<PowerKind, number> = { magnet: 1, shield: 1, x2: 1, drone: 1 };
+
+  get shield(): boolean {
+    return this.shieldTime > 0;
+  }
+
+  set shield(on: boolean) {
+    this.shieldTime = on ? Math.max(this.shieldTime, 1e9) : 0;
+  }
 
   reset(): void {
-    this.magnet = this.x2 = this.drone = 0;
-    this.shield = false;
+    this.magnet = this.x2 = this.drone = this.shieldTime = 0;
   }
 
   activate(kind: PowerKind, levels: UpgradeLevels): void {
-    if (kind === 'shield') {
-      this.shield = true;
-      return;
-    }
     const d = durationFor(kind, levels[kind]);
-    this[kind] = d;
+    if (kind === 'shield') this.shieldTime = d;
+    else this[kind] = d;
     this.total[kind] = d;
   }
 
@@ -53,6 +59,7 @@ export class PowerState {
   tick(dt: number): void {
     if (this.magnet > 0) this.magnet = Math.max(0, this.magnet - dt);
     if (this.x2 > 0) this.x2 = Math.max(0, this.x2 - dt);
+    if (this.shieldTime > 0) this.shieldTime = Math.max(0, this.shieldTime - dt);
   }
 
   get multiplier(): number {

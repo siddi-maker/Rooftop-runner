@@ -8,7 +8,7 @@ const base = process.env.BASE_PATH ?? '/rooftop-runner/';
 export default defineConfig({
   base,
   build: {
-    target: 'es2020',
+    target: 'es2022',
     assetsInlineLimit: 0,
     chunkSizeWarningLimit: 900,
   },
