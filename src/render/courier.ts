@@ -167,15 +167,25 @@ export class Courier {
     this.spine.add(collar);
 
     // The bag hangs from the shoulders with its top kept below the shoulder line, so its
-    // corners never poke up beside the head when seen from the front.
-    this.bag = part(new RoundedBoxGeometry(0.42, 0.4, 0.24, 3, 0.07), look.bag);
-    this.bag.geometry.translate(0, -0.2, 0);
+    // corners never poke up beside the head when seen from the front. (The geometry is
+    // offset *before* the mesh is made so its outline hull lines up with it.)
+    const bagGeo = new RoundedBoxGeometry(0.42, 0.4, 0.24, 3, 0.07);
+    bagGeo.translate(0, -0.2, 0);
+    this.bag = part(bagGeo, look.bag);
     this.bag.position.set(0, 0.45, 0.24);
     this.spine.add(this.bag);
-    const strap = part(new THREE.TorusGeometry(0.27, 0.025, 5, 20), look.bag, false);
-    strap.rotation.set(0, Math.PI / 2, 0.55);
-    strap.position.set(0, 0.32, 0);
-    this.spine.add(strap);
+    // Two shoulder straps: loops over each shoulder from the chest to the bag.
+    for (const side of [-1, 1]) {
+      const strap = part(new THREE.TorusGeometry(0.21, 0.026, 6, 24), look.bag, false);
+      strap.rotation.y = Math.PI / 2;
+      strap.scale.set(1, 1.3, 1);
+      strap.position.set(side * 0.15, 0.36, 0.05);
+      this.spine.add(strap);
+    }
+    // Chest clip joining the straps.
+    const clip = part(new THREE.BoxGeometry(0.3, 0.04, 0.03), look.bag, false);
+    clip.position.set(0, 0.34, -0.165);
+    this.spine.add(clip);
 
     // Head.
     this.head.position.y = 0.6;
