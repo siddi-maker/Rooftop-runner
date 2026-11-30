@@ -1,0 +1,104 @@
+import type { Game, GameState } from '../game/game';
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = ''): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html) e.innerHTML = html;
+  return e;
+}
+
+function button(label: string, cls: string, onClick: () => void): HTMLButtonElement {
+  const b = el('button', `btn ${cls}`, label);
+  b.type = 'button';
+  b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    b.blur();
+    onClick();
+  });
+  // Don't let a tap on a button also count as a swipe start on the canvas.
+  b.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+  return b;
+}
+
+/** HTML overlay screens. */
+export class UI {
+  private screens: Record<string, HTMLElement> = {};
+  private hud: HTMLElement;
+  private scoreEl: HTMLElement;
+  private distEl: HTMLElement;
+  private resultEl: HTMLElement;
+  private lastScore = -1;
+  private lastDist = -1;
+
+  constructor(root: HTMLElement, private game: Game, private onFirstInteraction: () => void) {
+    // Menu
+    const menu = el('div', 'screen');
+    menu.append(
+      el('h1', 'logo', 'Rooftop<br/>Runner'),
+      button('Play', '', () => this.play()),
+      el('div', 'hint', 'Swipe ← → to switch lanes, ↑ to jump, ↓ to slide.<br/>Desktop: arrows / WASD, Space, P to pause.'),
+    );
+    // Pause
+    const pause = el('div', 'screen dim');
+    pause.append(
+      el('h2', '', 'Paused'),
+      button('Resume', '', () => game.resume()),
+      button('Restart', 'secondary', () => this.play()),
+      button('Menu', 'secondary', () => game.toMenu()),
+    );
+    // Game over
+    const over = el('div', 'screen dim');
+    this.resultEl = el('div', 'stat');
+    over.append(
+      el('h2', '', 'Wiped Out!'),
+      this.resultEl,
+      button('Run Again', '', () => this.play()),
+      button('Menu', 'secondary', () => game.toMenu()),
+    );
+    this.screens = { menu, paused: pause, gameover: over };
+
+    // HUD
+    this.hud = el('div', 'hud');
+    const scoreBox = el('div', 'score');
+    this.scoreEl = el('div', '', '0');
+    this.distEl = el('div', 'dist', '0 m');
+    scoreBox.append(this.scoreEl, this.distEl);
+    const pauseBtn = button('II', 'small pause', () => game.pause());
+    pauseBtn.setAttribute('aria-label', 'Pause');
+    this.hud.append(scoreBox, pauseBtn);
+
+    root.append(this.hud, menu, pause, over);
+    game.on((e) => {
+      if (e.type === 'state') this.show(e.state);
+    });
+    this.show(game.state);
+  }
+
+  private play(): void {
+    this.onFirstInteraction();
+    this.game.start();
+  }
+
+  show(state: GameState): void {
+    for (const [k, s] of Object.entries(this.screens)) s.classList.toggle('active', k === state);
+    this.hud.classList.toggle('active', state === 'playing' || state === 'dying' || state === 'paused');
+    if (state === 'gameover') {
+      const r = this.game.result();
+      this.resultEl.innerHTML = `Score<br/><b>${r.score.toLocaleString()}</b><br/>${r.distance.toLocaleString()} m`;
+    }
+  }
+
+  /** Called every frame; only touches the DOM when values change. */
+  update(): void {
+    const s = this.game.score;
+    if (s !== this.lastScore) {
+      this.lastScore = s;
+      this.scoreEl.textContent = String(s);
+    }
+    const d = Math.floor(this.game.distance);
+    if (d !== this.lastDist) {
+      this.lastDist = d;
+      this.distEl.textContent = `${d} m`;
+    }
+  }
+}
