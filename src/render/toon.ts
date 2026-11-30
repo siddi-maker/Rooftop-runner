@@ -155,6 +155,11 @@ export class ToonInstanced {
     if (this.outline) this.outline.count = n;
   }
 
+  setVisible(v: boolean): void {
+    this.mesh.visible = v;
+    if (this.outline) this.outline.visible = v;
+  }
+
   setOutlineVisible(v: boolean): void {
     if (this.outline) this.outline.visible = v;
   }

@@ -660,3 +660,92 @@ table.scores b { font-size: 16px; color: var(--paper); }
   width: min(94vw, 440px);
 }
 .menu-nav .btn { min-width: 0; padding: 6px 2px; font-size: 19px; }
+
+/* ---------- Courier turntable (shop) ---------- */
+.showcase-stage { display: none; }
+.panel-screen.showcase {
+  background: linear-gradient(rgba(20, 11, 31, 0.35), rgba(20, 11, 31, 0) 12%);
+}
+.panel-screen.showcase .showcase-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  height: 42vh;
+  min-height: 230px;
+  flex: 0 0 auto;
+  touch-action: none;
+  cursor: grab;
+}
+.showcase-hint {
+  margin-top: 4px;
+  padding: 2px 10px;
+  border-radius: 10px;
+  background: rgba(20, 11, 31, 0.5);
+  font-family: system-ui, sans-serif;
+  font-size: 12px;
+  opacity: 0.85;
+}
+.showcase-caption {
+  width: min(94vw, 440px);
+  padding: 6px 12px;
+  border: 3px solid var(--ink);
+  border-radius: 12px;
+  background: rgba(20, 11, 31, 0.78);
+  text-align: center;
+}
+.sc-name { font-size: 28px; color: var(--yellow); text-shadow: 2px 2px 0 var(--ink); }
+.sc-ability { font-family: system-ui, sans-serif; font-size: 13px; }
+.sc-ability b { color: #7cff5b; }
+.panel-screen.showcase .panel-body {
+  padding: 8px;
+  border-radius: 16px;
+  background: rgba(20, 11, 31, 0.72);
+}
+.card.courier { cursor: pointer; }
+.card.courier.previewing { outline: 4px solid var(--yellow); outline-offset: -2px; }
+.card.courier .card-desc b { color: var(--purple); }
+
+/* ---------- Ability button (HUD) ---------- */
+.btn.ability-btn {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--safe-bottom) + 22px);
+  transform: translateX(-50%);
+  min-width: 0;
+  min-height: 48px;
+  padding: 6px 16px 6px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 20px;
+  background: rgba(20, 11, 31, 0.75);
+  pointer-events: auto;
+  white-space: nowrap;
+}
+.btn.ability-btn:active { transform: translateX(-50%) translateY(4px); }
+.ab-ring {
+  width: 22px;
+  height: 22px;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: conic-gradient(var(--yellow) var(--charge, 0%), rgba(255, 246, 232, 0.25) 0);
+}
+.ability-btn.charging { opacity: 0.8; }
+.ability-btn.ready {
+  background: var(--yellow);
+  color: var(--ink);
+  text-shadow: none;
+  animation: ability-pulse 0.7s ease-in-out infinite alternate;
+}
+.ability-btn.ready .ab-ring { background: #7cff5b; }
+.ability-btn.active { background: #7cff5b; color: var(--ink); text-shadow: none; }
+.ability-btn.active .ab-ring { background: var(--ink); }
+.ability-btn.passive { background: rgba(255, 79, 216, 0.85); }
+.ability-btn.passive .ab-ring { background: #ff4fd8; }
+@keyframes ability-pulse {
+  from { transform: translateX(-50%) scale(1); }
+  to { transform: translateX(-50%) scale(1.08); }
+}

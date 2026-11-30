@@ -9,13 +9,21 @@ export interface SwipeConfig {
   minVelocity: number;
   /** A gesture older than this (ms) without committing is ignored. */
   maxDuration: number;
+  /** A touch that moves less than this (px) and lifts within tapTime (ms) is a tap. */
+  tapDistance: number;
+  tapTime: number;
 }
+
+/** What a finished touch turned out to be. */
+export type Gesture = Action | 'tap';
 
 export const DEFAULT_SWIPE: SwipeConfig = {
   commitDistance: 42,
   minDistance: 16,
   minVelocity: 0.45,
   maxDuration: 600,
+  tapDistance: 12,
+  tapTime: 300,
 };
 
 /**
@@ -44,10 +52,13 @@ export class SwipeDetector {
     return this.evaluate(x, y, t, 1);
   }
 
-  end(x: number, y: number, t: number): Action | null {
+  end(x: number, y: number, t: number): Gesture | null {
     if (!this.active) return null;
     this.active = false;
     if (this.fired) return null;
+    // A short, still touch is a tap (used to fire the courier's ability).
+    const dist = Math.max(Math.abs(x - this.sx), Math.abs(y - this.sy));
+    if (dist < this.cfg.tapDistance && t - this.st <= this.cfg.tapTime) return 'tap';
     // Be slightly more lenient on release so short quick flicks register.
     return this.evaluate(x, y, t, 0.7);
   }

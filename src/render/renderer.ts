@@ -226,6 +226,15 @@ export class Renderer {
       case 'nearMiss':
         this.effects.burst(p.x, y, p.z + 0.5, 6, 0xfff6e8, 5, 0.2, 0.3);
         break;
+      case 'revive':
+        this.flash = 0.6;
+        this.shake = 0.3;
+        this.effects.burst(p.x, y, p.z + 0.6, 20, 0xff4fd8, 7, 0.35, 0.7);
+        break;
+      case 'ability':
+        this.flash = 0.3;
+        this.effects.burst(p.x, y, p.z + 0.6, 16, 0xffd23f, 6, 0.3, 0.6);
+        break;
       case 'hit':
         this.shake = 0.6;
         this.flash = 0.7;
@@ -353,6 +362,9 @@ export class Renderer {
     // Player
     this.player.position.set(p.x, p.y, 0);
     if (game.state === 'dying' || game.state === 'gameover') this.deadT = Math.min(1, this.deadT + frameDt * 2.5);
+    else if (game.state === 'menu') this.deadT = 0;
+    // Showcase (character picker): stand the courier on the roof, facing the orbit camera.
+    if (this.showcase.on) this.player.position.set(p.x, p.lastRoof, 0);
     else if (playing) this.deadT = 0;
     if (playing) this.runPhase += frameDt * (6 + game.speed * 0.42);
     this.courier.pose({
@@ -382,8 +394,8 @@ export class Renderer {
       const feetY = p.wallH + 1.75 + (p.wallrun ? p.y - (p.wallH + 1.3) : 0) * 0.6;
       this.player.position.set(p.x + (feetX - p.x) * wb, p.y + (feetY - p.y) * wb, 0);
     }
-    this.shieldBubble.visible = game.power.shield || (game.grace > 0 && Math.floor(game.grace * 12) % 2 === 0);
-    this.drone.visible = p.drone;
+    this.shieldBubble.visible = game.state !== 'menu' && game.state !== 'gameover' && (game.power.shield || (game.grace > 0 && Math.floor(game.grace * 12) % 2 === 0));
+    this.drone.visible = p.drone && game.state !== 'menu';
     for (const rot of this.rotors) rot.rotation.y = this.time * 40;
 
     this.updateCamera(game, frameDt);
@@ -397,12 +409,64 @@ export class Renderer {
     this.post.render(this.scene, this.camera, playing ? Math.min(1, speed01) : 0, this.time, this.flash);
   }
 
+  /** Character-picker turntable: an orbit camera around the courier. */
+  private showcase = { on: false, yaw: 0, idle: 0 };
+
+  /** Turn the turntable so the courier faces the camera (e.g. a new pick). */
+  faceShowcase(): void {
+    this.showcase.yaw = 0;
+    this.showcase.idle = 0;
+  }
+
+  setShowcase(on: boolean): void {
+    if (on === this.showcase.on) return;
+    this.showcase.on = on;
+    // Track clutter (parcels, obstacles, pickups) would block the turntable view.
+    for (const k of KINDS) this.obstacles[k].setVisible(!on);
+    this.parcels.setVisible(!on);
+    this.pickups.setVisible(!on);
+    this.showcase.yaw = 0;
+    this.showcase.idle = 0;
+    if (!on) {
+      this.camera.clearViewOffset();
+      this.camera.position.set(0, 4.8, 7.5);
+    }
+  }
+
+  /** Rotate the turntable by a horizontal drag of `dx` CSS pixels. */
+  spinShowcase(dx: number): void {
+    this.showcase.yaw += dx * 0.012;
+    this.showcase.idle = 0;
+  }
+
+  private updateShowcase(game: Game, frameDt: number): void {
+    const p = game.player;
+    const sc = this.showcase;
+    const cam = this.camera;
+    // Spin slowly on its own unless the player has just dragged it.
+    sc.idle += frameDt;
+    if (sc.idle > 1.5) sc.yaw += frameDt * 0.55;
+    const r = 7;
+    // yaw 0 = in front of the courier (who faces -z), looking at their face.
+    cam.position.set(p.x + Math.sin(sc.yaw) * r, p.lastRoof + 1.5, -Math.cos(sc.yaw) * r);
+    cam.lookAt(p.x, p.lastRoof + 0.95, 0);
+    if (Math.abs(cam.fov - 44) > 0.05) cam.fov = 44;
+    // Frame the courier in the turntable area near the top (the list sits below it).
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    cam.setViewOffset(w, h, 0, h * 0.11, w, h);
+  }
+
   /** Dev only: fixed camera offset from the player (for inspecting animation). */
   debugCam: { x: number; y: number; z: number } | null = null;
 
   private updateCamera(game: Game, frameDt: number): void {
     const p = game.player;
     const cam = this.camera;
+    if (this.showcase.on) {
+      this.updateShowcase(game, frameDt);
+      return;
+    }
     if (this.debugCam) {
       cam.position.set(p.x + this.debugCam.x, p.y + this.debugCam.y, this.debugCam.z);
       cam.lookAt(p.x, p.y + 0.9, 0);

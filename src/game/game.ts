@@ -1,3 +1,4 @@
+import { AbilityState, REVIVE_GRACE, SECOND_WIND_TIME, SUPER_MAGNET_TIME, abilityFor, type AbilityId } from './abilities';
 import { intersects } from './collision';
 import { MAX_ROOF_HEIGHT } from './chunks';
 import { DEATH_SLOWMO_TIME, DEATH_TIME_SCALE, GRAVITY, PLAYER_DEPTH } from './constants';
@@ -31,7 +32,10 @@ export type GameEvent =
   | { type: 'powerdown'; kind: PowerKind }
   | { type: 'shield' }
   | { type: 'nearMiss'; combo: number; points: number }
-  | { type: 'hit'; cause: DeathCause };
+  | { type: 'hit'; cause: DeathCause }
+  | { type: 'abilityReady'; id: AbilityId }
+  | { type: 'ability'; id: AbilityId }
+  | { type: 'revive' };
 
 export interface RunResult {
   score: number;
@@ -72,6 +76,10 @@ export class Game {
   readonly player = new Player();
   readonly track = new Track();
   readonly power = new PowerState();
+  readonly ability = new AbilityState();
+  /** Courier for the next run (decides the ability). */
+  character = 'dash';
+  private stats = { distance: 0, parcels: 0, nearMisses: 0 };
   upgrades: UpgradeLevels = { magnet: 0, shield: 0, drone: 0, x2: 0 };
   speed = 0;
   distance = 0;
@@ -118,6 +126,11 @@ export class Game {
     return this.power.multiplier;
   }
 
+  /** Distance points are doubled during Juno's Second Wind (on top of 2x). */
+  get distanceMultiplier(): number {
+    return this.multiplier * (this.ability.boost > 0 ? 2 : 1);
+  }
+
   get tier(): number {
     return tierAt(this.distance).index;
   }
@@ -148,6 +161,7 @@ export class Game {
     this.timeScale = 1;
     this.hitObstacle = null;
     this.deathCause = null;
+    this.ability.reset(abilityFor(this.character));
     this.speed = speedAt(0);
     this.track.update(0, this.speed);
     this.setState('playing');
@@ -167,6 +181,35 @@ export class Game {
 
   input(a: Action): void {
     if (this.state === 'playing') this.player.input(a);
+  }
+
+  /**
+   * Fires the courier's charged ability (the player taps the screen). Once per run.
+   * Returns true if something happened.
+   */
+  useAbility(): boolean {
+    const a = this.ability;
+    if (this.state !== 'playing' || !a.ready || a.used) return false;
+    a.ready = false;
+    a.used = true;
+    switch (a.def.id) {
+      case 'secondWind':
+        a.boost = SECOND_WIND_TIME;
+        break;
+      case 'superMagnet':
+        this.power.magnet = SUPER_MAGNET_TIME;
+        this.power.total.magnet = SUPER_MAGNET_TIME;
+        break;
+      case 'spareShield':
+        // Lasts until it absorbs a hit.
+        this.power.shield = true;
+        this.power.total.shield = this.power.shieldTime;
+        break;
+      default:
+        return false;
+    }
+    this.emit({ type: 'ability', id: a.def.id });
+    return true;
   }
 
   /** Grants a power-up directly (pickups, tests, debug). */
@@ -203,13 +246,14 @@ export class Game {
     const wasWallrun = p.wallrun;
     p.step(dt, runSpeed, this.track);
     if (alive) {
-      this.distancePoints += runSpeed * dt * this.multiplier;
+      this.distancePoints += runSpeed * dt * this.distanceMultiplier;
       this.distance = p.z;
     }
     this.track.update(p.z, this.speed);
     if (!alive) return;
 
     this.tickPowerups(dt);
+    this.tickAbility(dt);
     if (!wasWallrun && p.wallrun) this.wallruns++;
 
     for (const e of p.events) {
@@ -343,6 +387,25 @@ export class Game {
     }
   }
 
+  private tickAbility(dt: number): void {
+    const a = this.ability;
+    if (a.boost > 0) a.boost = Math.max(0, a.boost - dt);
+    const st = this.stats;
+    st.distance = this.distance;
+    st.parcels = this.parcels;
+    st.nearMisses = this.nearMisses;
+    if (a.update(st)) this.emit({ type: 'abilityReady', id: a.def.id });
+  }
+
+  /** 0..1 charge of the courier's ability, for the HUD. */
+  get abilityProgress(): number {
+    const st = this.stats;
+    st.distance = this.distance;
+    st.parcels = this.parcels;
+    st.nearMisses = this.nearMisses;
+    return this.ability.progress(st);
+  }
+
   private nearMiss(): void {
     this.combo++;
     this.comboTimer = COMBO_WINDOW;
@@ -360,6 +423,16 @@ export class Game {
   }
 
   private die(cause: DeathCause): void {
+    // Nyx's spare life: shrug off the crash once per run.
+    if (this.ability.lives > 0) {
+      this.ability.lives--;
+      if (this.hitObstacle) this.hitObstacle.active = false;
+      this.hitObstacle = null;
+      if (cause !== 'obstacle') this.player.rescue(this.player.lastRoof);
+      this.grace = REVIVE_GRACE;
+      this.emit({ type: 'revive' });
+      return;
+    }
     this.deathCause = cause;
     this.emit({ type: 'hit', cause });
     this.deathTimer = DEATH_SLOWMO_TIME;

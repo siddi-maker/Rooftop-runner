@@ -1,3 +1,4 @@
+import { ABILITIES, type AbilityId } from '../game/abilities';
 import type { Game, GameState } from '../game/game';
 import type { PowerKind } from '../game/powerups';
 import type { Meta, RunSummary } from '../meta/meta';
@@ -33,8 +34,19 @@ export interface UIHooks {
   interact(): void;
   /** Courier changed in the shop. */
   previewCharacter(id: string): void;
+  /** 360° turntable in the shop. */
+  showcase(on: boolean): void;
+  spin(dx: number): void;
   updates: UpdateHooks;
 }
+
+const READY_WORDS: Record<AbilityId, string> = {
+  none: '',
+  secondWind: 'SECOND WIND READY!',
+  superMagnet: 'SUPER MAGNET READY!',
+  spareShield: 'SPARE SHIELD READY!',
+  spareLife: '',
+};
 
 /** HTML overlay: HUD, pause, menu, shop, scores, settings and results. */
 export class UI {
@@ -59,6 +71,8 @@ export class UI {
   private lastDist = -1;
   private lastParcels = -1;
   private lastMult = -1;
+  private abilityBtn: HTMLButtonElement;
+  private abilityKey = '';
 
   constructor(
     private root: HTMLElement,
@@ -68,7 +82,11 @@ export class UI {
   ) {
     const back = (): void => this.setOverlay(null);
     this.menu = new MenuScreen(meta, { play: () => this.play(), open: (s) => this.setOverlay(s) });
-    this.shop = new ShopScreen(meta, back, (id) => hooks.previewCharacter(id));
+    this.shop = new ShopScreen(meta, back, {
+      preview: (id) => hooks.previewCharacter(id),
+      showcase: (on) => hooks.showcase(on),
+      spin: (dx) => hooks.spin(dx),
+    });
     this.scores = new ScoresScreen(meta, back);
     this.settings = new SettingsScreen(meta, back, hooks.updates);
     this.rewards = new RewardsScreen(meta, back);
@@ -105,7 +123,10 @@ export class UI {
     };
     this.powerEls = { magnet: mkPower('magnet'), shield: mkPower('shield'), drone: mkPower('drone'), x2: mkPower('x2') };
     this.popups = el('div', 'popups');
-    this.hud.append(scoreBox, pauseBtn, powers, this.popups);
+    // Courier ability: charges during the run; tap anywhere (or this button) to use it.
+    this.abilityBtn = button('', 'ability-btn', () => game.useAbility());
+    this.abilityBtn.innerHTML = '<span class="ab-ring"></span><span class="ab-text"></span>';
+    this.hud.append(scoreBox, pauseBtn, powers, this.popups, this.abilityBtn);
 
     root.append(
       this.hud,
@@ -140,6 +161,15 @@ export class UI {
         case 'hit':
           this.popup(e.cause === 'fall' ? 'AAAAH!' : 'WHAM!', 'hit');
           break;
+        case 'abilityReady':
+          this.popup(READY_WORDS[e.id], 'pw p-x2');
+          break;
+        case 'ability':
+          this.popup(`${ABILITIES[e.id].name.toUpperCase()}!`, 'pw p-x2');
+          break;
+        case 'revive':
+          this.popup('SPARE LIFE!', 'pw p-magnet');
+          break;
       }
     });
     meta.onChange(() => this.applyLayout());
@@ -155,6 +185,7 @@ export class UI {
     this.hooks.interact();
     this.overlay = null;
     this.game.upgrades = { ...this.meta.data.upgrades };
+    this.game.character = this.meta.data.selected;
     this.game.start();
   }
 
@@ -162,6 +193,7 @@ export class UI {
     this.hooks.interact();
     this.overlay = o;
     if (o === 'settings') this.settings.render();
+    if (o === 'shop') this.shop.enter();
     this.show(this.game.state);
   }
 
@@ -251,6 +283,41 @@ export class UI {
     this.setPower('x2', pw.x2 / pw.total.x2);
     this.setPower('drone', g.player.drone ? Math.max(0.02, pw.drone / pw.total.drone) : 0);
     this.setPower('shield', Math.min(1, pw.shieldTime / pw.total.shield));
+    this.updateAbility();
+  }
+
+  /** Ability button: hidden for Dash, a charge ring while charging, pulsing when ready. */
+  private updateAbility(): void {
+    const g = this.game;
+    const a = g.ability;
+    let key: string;
+    let text = '';
+    let cls = '';
+    if (a.def.id === 'none') key = 'none';
+    else if (a.def.id === 'spareLife') {
+      key = `life${a.lives}`;
+      text = a.lives > 0 ? '♥ Spare life' : '';
+      cls = a.lives > 0 ? 'passive' : '';
+    } else if (a.used) {
+      key = a.boost > 0 ? `boost${Math.ceil(a.boost)}` : 'used';
+      text = a.boost > 0 ? `${a.def.name} ${Math.ceil(a.boost)}s` : '';
+      cls = a.boost > 0 ? 'active' : '';
+    } else if (a.ready) {
+      key = 'ready';
+      text = `TAP: ${a.def.name}`;
+      cls = 'ready';
+    } else {
+      const pct = Math.floor(g.abilityProgress * 100);
+      key = `c${pct}`;
+      text = a.def.name;
+      cls = 'charging';
+      this.abilityBtn.style.setProperty('--charge', `${pct}%`);
+    }
+    if (key === this.abilityKey) return;
+    this.abilityKey = key;
+    this.abilityBtn.className = `btn ability-btn ${cls}`;
+    this.abilityBtn.style.display = text ? '' : 'none';
+    (this.abilityBtn.querySelector('.ab-text') as HTMLElement).textContent = text;
   }
 
   private powerFrac: Record<PowerKind, number> = { magnet: -1, shield: -1, drone: -1, x2: -1 };

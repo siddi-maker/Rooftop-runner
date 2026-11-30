@@ -25,10 +25,20 @@ describe('swipe detection', () => {
     expect(d.end(100, 120, 220)).toBeNull();
   });
 
-  it('ignores taps', () => {
+  it('recognises a short still touch as a tap', () => {
     const d = new SwipeDetector();
     d.start(100, 100, 0);
-    expect(d.end(103, 102, 60)).toBeNull();
+    expect(d.move(103, 102, 40)).toBeNull();
+    expect(d.end(103, 102, 60)).toBe('tap');
+  });
+
+  it('a long press or a wobbly touch is not a tap', () => {
+    const d = new SwipeDetector();
+    d.start(100, 100, 0);
+    expect(d.end(102, 101, DEFAULT_SWIPE.tapTime + 200)).toBeNull();
+    d.start(100, 100, 0);
+    // 14px in 200ms: too far for a tap, too slow for a swipe.
+    expect(d.end(114, 100, 200)).toBeNull();
   });
 
   it('picks the dominant axis', () => {

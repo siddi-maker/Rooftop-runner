@@ -53,7 +53,12 @@ function applyUpdateIfSafe(): void {
 const ui = new UI(uiRoot, game, meta, {
   interact: () => audio.unlock(),
   updates: { version: APP_VERSION, checkUpdates: () => updater.check(true) },
-  previewCharacter: (id) => renderer.setLook(dress(characterById(id).look, meta.data.outfit)),
+  previewCharacter: (id) => {
+    renderer.setLook(dress(characterById(id).look, meta.data.outfit));
+    renderer.faceShowcase();
+  },
+  showcase: (on) => renderer.setShowcase(on),
+  spin: (dx) => renderer.spinShowcase(dx),
 });
 
 // Apply settings now and whenever they change.
@@ -151,20 +156,38 @@ game.on((e) => {
       sfx.hit();
       buzz(80);
       break;
+    case 'abilityReady':
+      sfx.powerdown();
+      buzz([20, 40, 20]);
+      break;
+    case 'ability':
+      sfx.powerup(e.id === 'superMagnet' ? 'magnet' : e.id === 'spareShield' ? 'shield' : 'x2');
+      buzz(30);
+      break;
+    case 'revive':
+      sfx.shield();
+      buzz([60, 40, 60]);
+      break;
   }
 });
 
 preventBrowserGestures();
-bindTouch(canvas, (a) => game.input(a));
+bindTouch(
+  canvas,
+  (a) => game.input(a),
+  () => game.useAbility(),
+);
 bindKeyboard(
   (a) => {
     if (game.state === 'playing') game.input(a);
     else if (game.state === 'gameover' && a === 'up') {
       game.upgrades = { ...meta.data.upgrades };
+      game.character = meta.data.selected;
       game.start();
     }
   },
   () => (game.state === 'playing' ? game.pause() : game.resume()),
+  () => game.useAbility(),
 );
 
 // Auto-pause when the app is backgrounded; silence audio while hidden.

@@ -46,6 +46,7 @@ commit) is shown underneath.
 | Change lane             | Swipe ← / →     | ← / → or A / D       |
 | Jump                    | Swipe ↑         | ↑, W or Space        |
 | Slide (fast-drop in air) | Swipe ↓        | ↓ or S               |
+| Use courier ability     | Tap the screen  | E or Enter           |
 | Pause                   | **II** button   | P or Esc             |
 
 Swipes register as soon as you've moved far or fast enough (you don't need to lift your
@@ -71,8 +72,19 @@ game pauses itself if you switch apps.
 ## Progression and saves
 
 - **Parcels** you collect go into your wallet. Spend them in the **Shop** on power-up
-  upgrades (5 levels, each adds 20% duration) and on five couriers – Dash, Juno, Pixel,
-  Rook and Nyx – which are purely cosmetic.
+  upgrades (5 levels, each adds 20% duration) and on five couriers. The shop shows each
+  courier on a 360° turntable – it starts facing you, spins slowly, and you can drag to turn
+  it; tap any card to preview that courier, even before you buy them.
+- **Courier abilities** – each charges up during a run and can be used **once per run** by
+  tapping the screen (or the ability button at the bottom of the HUD):
+
+  | Courier | Ability | How it works |
+  | ------- | ------- | ------------ |
+  | Dash    | All-rounder | No ability – pure skill. |
+  | Juno    | Second Wind | After 1,000 m: tap for 5 s of double distance points. |
+  | Pixel   | Super Magnet | After 750 parcels in a run: tap for a 30 s magnet. |
+  | Rook    | Spare Shield | After 20 near misses: tap for a shield that lasts until it takes a hit. |
+  | Nyx     | Spare Life | Passive: starts every run with a spare life that saves the first crash. |
 - **Daily deliveries**: three missions that rotate at local midnight. Each pays parcels;
   finishing all three pays a 1,000-parcel bonus.
 - **Rewards**: every completed delivery also earns a ★ star (plus a bonus star for all

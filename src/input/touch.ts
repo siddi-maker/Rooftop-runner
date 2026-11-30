@@ -2,7 +2,7 @@ import type { Action } from '../game/input';
 import { SwipeDetector } from './swipe';
 
 /** Binds swipe gestures on `el`. Only the first finger is tracked. */
-export function bindTouch(el: HTMLElement, onAction: (a: Action) => void): () => void {
+export function bindTouch(el: HTMLElement, onAction: (a: Action) => void, onTap: () => void = () => {}): () => void {
   const det = new SwipeDetector();
   let id: number | null = null;
 
@@ -35,7 +35,8 @@ export function bindTouch(el: HTMLElement, onAction: (a: Action) => void): () =>
     if (!t) return;
     id = null;
     const a = det.end(t.clientX, t.clientY, e.timeStamp);
-    if (a) onAction(a);
+    if (a === 'tap') onTap();
+    else if (a) onAction(a);
   };
   const onCancel = (e: TouchEvent): void => {
     if (find(e.changedTouches)) {
@@ -65,7 +66,8 @@ export function bindTouch(el: HTMLElement, onAction: (a: Action) => void): () =>
     if (!mouseDown) return;
     mouseDown = false;
     const a = det.end(e.clientX, e.clientY, e.timeStamp);
-    if (a) onAction(a);
+    if (a === 'tap') onTap();
+    else if (a) onAction(a);
   };
   el.addEventListener('mousedown', md);
   window.addEventListener('mousemove', mm);
