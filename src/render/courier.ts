@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { addOutline, toonMaterial } from './toon';
 
 /** Colour scheme for a courier. Characters are cosmetic only. */
@@ -9,7 +10,6 @@ export interface CourierLook {
   cap: number;
   bag: number;
   shoes: number;
-  /** Optional accessory: 'cap' | 'beanie' | 'helmet' | 'headphones' | 'hood'. */
   hat: 'cap' | 'beanie' | 'helmet' | 'headphones' | 'hood';
 }
 
@@ -24,11 +24,20 @@ export const DEFAULT_LOOK: CourierLook = {
 };
 
 export interface CourierPose {
+  /** Real seconds since the last pose. */
+  dt: number;
   /** Run cycle phase in radians. */
   phase: number;
+  /** Run speed in m/s (drives stride length and lean). */
+  speed: number;
+  /** Vertical velocity (m/s) for jump stretch / fall reach. */
+  vy: number;
+  running: boolean;
   sliding: boolean;
   airborne: boolean;
   wallrun: boolean;
+  /** -1 left wall, 1 right wall. */
+  wallSide: number;
   drone: boolean;
   /** 0..1 death tumble. */
   dead: number;
@@ -36,197 +45,427 @@ export interface CourierPose {
 
 const OUTLINE = 0.007;
 
+/** Every animated joint angle, so poses can be blended smoothly. */
+interface Joints {
+  hipsY: number;
+  hipsX: number;
+  hipsYaw: number;
+  spineX: number;
+  spineYaw: number;
+  spineRoll: number;
+  headX: number;
+  armLX: number;
+  armLZ: number;
+  armRX: number;
+  armRZ: number;
+  elbowL: number;
+  elbowR: number;
+  legLX: number;
+  legRX: number;
+  legLZ: number;
+  legRZ: number;
+  kneeL: number;
+  kneeR: number;
+  footL: number;
+  footR: number;
+}
+
+function zeroJoints(): Joints {
+  return {
+    hipsY: 0, hipsX: 0, hipsYaw: 0, spineX: 0, spineYaw: 0, spineRoll: 0, headX: 0,
+    armLX: 0, armLZ: 0, armRX: 0, armRZ: 0, elbowL: 0, elbowR: 0,
+    legLX: 0, legRX: 0, legLZ: 0, legRZ: 0, kneeL: 0, kneeR: 0, footL: 0, footR: 0,
+  };
+}
+
+/** Capsule along -y from the joint, so rotating the joint swings the limb. */
+function limb(radius: number, length: number, color: number, radiusEnd = radius): THREE.Mesh {
+  const g = new THREE.CapsuleGeometry((radius + radiusEnd) / 2, length, 4, 10);
+  // Taper slightly towards the far end.
+  const pos = g.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    const t = THREE.MathUtils.clamp(0.5 - y / (length + radius * 2), 0, 1);
+    const k = THREE.MathUtils.lerp(radius, radiusEnd, t) / ((radius + radiusEnd) / 2);
+    pos.setX(i, pos.getX(i) * k);
+    pos.setZ(i, pos.getZ(i) * k);
+  }
+  g.computeVertexNormals();
+  g.translate(0, -length / 2, 0);
+  return part(g, color);
+}
+
 function part(geo: THREE.BufferGeometry, color: number, outline = true): THREE.Mesh {
   const m = new THREE.Mesh(geo, toonMaterial(color));
   if (outline) addOutline(m, OUTLINE);
   return m;
 }
 
+function damp(cur: number, target: number, rate: number, dt: number): number {
+  return cur + (target - cur) * (1 - Math.exp(-rate * dt));
+}
+
 /**
- * Procedural low-poly courier with a simple limb rig. The root sits at the feet.
+ * Procedural low-poly courier: rounded capsule limbs with elbows and knees, a tapered
+ * torso, a delivery bag with a little secondary bounce, and smoothly blended poses with
+ * squash-and-stretch. The root sits at the feet, facing -z.
  */
 export class Courier {
   readonly root = new THREE.Group();
   private body = new THREE.Group();
   private hips = new THREE.Group();
-  private torso: THREE.Mesh;
-  private head: THREE.Group;
+  private spine = new THREE.Group();
+  private head = new THREE.Group();
+  private bag: THREE.Mesh;
   private armL = new THREE.Group();
   private armR = new THREE.Group();
+  private elbowL = new THREE.Group();
+  private elbowR = new THREE.Group();
   private legL = new THREE.Group();
   private legR = new THREE.Group();
-  private shinL = new THREE.Group();
-  private shinR = new THREE.Group();
-  private materials: THREE.MeshToonMaterial[] = [];
+  private kneeL = new THREE.Group();
+  private kneeR = new THREE.Group();
+  private footL = new THREE.Group();
+  private footR = new THREE.Group();
+  private materials: THREE.Material[] = [];
+  private cur = zeroJoints();
+  private tgt = zeroJoints();
+  private squash = 0;
+  private squashV = 0;
+  private bagSwing = 0;
+  private bagV = 0;
+  private wasAirborne = false;
+  private idleT = 0;
+  private tumble = 0;
 
   constructor(look: CourierLook = DEFAULT_LOOK) {
     this.root.add(this.body);
     this.body.add(this.hips);
-    this.hips.position.y = 0.92;
+    this.hips.position.y = 0.95;
 
-    // Torso + bag
-    this.torso = part(new THREE.BoxGeometry(0.62, 0.66, 0.36), look.jacket);
-    this.torso.position.y = 0.36;
-    this.hips.add(this.torso);
-    const bag = part(new THREE.BoxGeometry(0.5, 0.52, 0.3), look.bag);
-    bag.position.set(0, 0.4, 0.3);
-    this.hips.add(bag);
-    const strap = part(new THREE.BoxGeometry(0.64, 0.08, 0.4), look.bag, false);
-    strap.position.set(0, 0.56, 0.02);
-    strap.rotation.z = 0.5;
-    this.hips.add(strap);
+    // Pelvis + spine/torso.
+    const pelvis = part(new THREE.SphereGeometry(0.2, 12, 8), look.pants);
+    pelvis.scale.set(1.25, 0.8, 0.95);
+    this.hips.add(pelvis);
+    this.hips.add(this.spine);
+    this.spine.position.y = 0.06;
+    const torsoGeo = new THREE.CapsuleGeometry(0.2, 0.28, 4, 12);
+    torsoGeo.translate(0, 0.27, 0);
+    // Broader shoulders than waist.
+    const tp = torsoGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < tp.count; i++) {
+      const k = 1 + THREE.MathUtils.clamp((tp.getY(i) - 0.1) / 0.4, 0, 1) * 0.35;
+      tp.setX(i, tp.getX(i) * k * 1.15);
+      tp.setZ(i, tp.getZ(i) * 0.85);
+    }
+    torsoGeo.computeVertexNormals();
+    this.spine.add(part(torsoGeo, look.jacket));
+    // Collar and zip stripe for a bit of detail.
+    const collar = part(new THREE.TorusGeometry(0.13, 0.04, 6, 14), look.jacket);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.y = 0.56;
+    this.spine.add(collar);
 
-    // Head
-    this.head = new THREE.Group();
-    this.head.position.y = 0.88;
-    const skull = part(new THREE.IcosahedronGeometry(0.24, 1), look.skin);
+    this.bag = part(new RoundedBoxGeometry(0.46, 0.44, 0.26, 3, 0.07), look.bag);
+    this.bag.geometry.translate(0, -0.2, 0);
+    this.bag.position.set(0, 0.56, 0.25);
+    this.spine.add(this.bag);
+    const strap = part(new THREE.TorusGeometry(0.27, 0.025, 5, 20), look.bag, false);
+    strap.rotation.set(0, Math.PI / 2, 0.55);
+    strap.position.set(0, 0.32, 0);
+    this.spine.add(strap);
+
+    // Head.
+    this.head.position.y = 0.6;
+    const neck = part(new THREE.CylinderGeometry(0.06, 0.07, 0.1, 8), look.skin, false);
+    neck.position.y = 0.03;
+    this.head.add(neck);
+    const skull = part(new THREE.SphereGeometry(0.2, 16, 12), look.skin);
+    skull.scale.set(1, 1.08, 1);
+    skull.position.y = 0.22;
     this.head.add(skull);
+    const nose = part(new THREE.SphereGeometry(0.04, 8, 6), look.skin, false);
+    nose.position.set(0, 0.2, -0.2);
+    this.head.add(nose);
     this.addHat(look);
-    this.hips.add(this.head);
+    this.spine.add(this.head);
 
-    // Arms
-    for (const [arm, side] of [
-      [this.armL, -1],
-      [this.armR, 1],
+    // Arms: shoulder → upper arm → elbow → forearm → hand.
+    for (const [arm, elbow, side] of [
+      [this.armL, this.elbowL, -1],
+      [this.armR, this.elbowR, 1],
     ] as const) {
-      arm.position.set(side * 0.4, 0.62, 0);
-      const upper = part(new THREE.BoxGeometry(0.16, 0.5, 0.16), look.jacket);
-      upper.position.y = -0.22;
-      const hand = part(new THREE.BoxGeometry(0.14, 0.14, 0.14), look.skin);
-      hand.position.y = -0.52;
-      arm.add(upper, hand);
-      this.hips.add(arm);
+      arm.position.set(side * 0.31, 0.48, 0);
+      arm.add(limb(0.075, 0.2, look.jacket, 0.065));
+      elbow.position.y = -0.3;
+      elbow.add(limb(0.06, 0.18, look.jacket, 0.055));
+      const hand = part(new THREE.SphereGeometry(0.07, 10, 8), look.skin);
+      hand.position.y = -0.3;
+      elbow.add(hand);
+      arm.add(elbow);
+      this.spine.add(arm);
     }
 
-    // Legs (thigh + shin + shoe)
-    for (const [leg, shin, side] of [
-      [this.legL, this.shinL, -1],
-      [this.legR, this.shinR, 1],
+    // Legs: hip → thigh → knee → shin → ankle → shoe.
+    for (const [leg, knee, foot, side] of [
+      [this.legL, this.kneeL, this.footL, -1],
+      [this.legR, this.kneeR, this.footR, 1],
     ] as const) {
-      leg.position.set(side * 0.17, 0, 0);
-      const thigh = part(new THREE.BoxGeometry(0.22, 0.46, 0.24), look.pants);
-      thigh.position.y = -0.22;
-      leg.add(thigh);
-      shin.position.y = -0.44;
-      const calf = part(new THREE.BoxGeometry(0.19, 0.42, 0.2), look.pants);
-      calf.position.y = -0.2;
-      const shoe = part(new THREE.BoxGeometry(0.22, 0.12, 0.34), look.shoes);
-      shoe.position.set(0, -0.42, -0.06);
-      shin.add(calf, shoe);
-      leg.add(shin);
+      leg.position.set(side * 0.12, -0.04, 0);
+      leg.add(limb(0.1, 0.26, look.pants, 0.085));
+      knee.position.y = -0.43;
+      knee.add(limb(0.08, 0.27, look.pants, 0.065));
+      foot.position.y = -0.43;
+      const shoe = part(new RoundedBoxGeometry(0.17, 0.12, 0.32, 3, 0.05), look.shoes);
+      shoe.position.set(0, -0.02, -0.07);
+      const sole = part(new RoundedBoxGeometry(0.18, 0.04, 0.33, 2, 0.015), 0x2c2440, false);
+      sole.position.set(0, -0.08, -0.07);
+      foot.add(shoe, sole);
+      knee.add(foot);
+      leg.add(knee);
       this.hips.add(leg);
     }
 
     this.root.traverse((o) => {
+      // Outline materials are shared and cached, so only the toon materials are owned here.
       if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshToonMaterial) this.materials.push(o.material);
     });
   }
 
   private addHat(look: CourierLook): void {
+    const h = this.head;
     switch (look.hat) {
       case 'cap': {
-        const crown = part(new THREE.SphereGeometry(0.26, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), look.cap);
-        crown.position.y = 0.04;
-        const brim = part(new THREE.BoxGeometry(0.34, 0.04, 0.24), look.cap);
-        brim.position.set(0, 0.06, -0.26);
-        this.head.add(crown, brim);
+        const crown = part(new THREE.SphereGeometry(0.215, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), look.cap);
+        crown.position.y = 0.25;
+        const brim = part(new THREE.CylinderGeometry(0.17, 0.17, 0.03, 16, 1, false, Math.PI / 2, Math.PI), look.cap);
+        brim.position.set(0, 0.26, -0.12);
+        brim.scale.set(1, 1, 1.1);
+        h.add(crown, brim);
         break;
       }
       case 'beanie': {
-        const b = part(new THREE.SphereGeometry(0.27, 10, 6, 0, Math.PI * 2, 0, Math.PI / 1.8), look.cap);
-        const pom = part(new THREE.IcosahedronGeometry(0.08, 0), look.cap);
-        pom.position.y = 0.3;
-        this.head.add(b, pom);
+        const b = part(new THREE.SphereGeometry(0.22, 16, 10, 0, Math.PI * 2, 0, Math.PI / 1.8), look.cap);
+        b.position.y = 0.24;
+        b.scale.set(1, 1.15, 1);
+        const pom = part(new THREE.IcosahedronGeometry(0.07, 1), look.cap);
+        pom.position.y = 0.5;
+        h.add(b, pom);
         break;
       }
       case 'helmet': {
-        const h = part(new THREE.SphereGeometry(0.3, 10, 7, 0, Math.PI * 2, 0, Math.PI / 1.9), look.cap);
-        const visor = part(new THREE.BoxGeometry(0.4, 0.12, 0.06), 0x222244);
-        visor.position.set(0, 0.02, -0.27);
-        this.head.add(h, visor);
+        const shell = part(new THREE.SphereGeometry(0.24, 16, 10, 0, Math.PI * 2, 0, Math.PI / 1.9), look.cap);
+        shell.position.y = 0.23;
+        const stripe = part(new THREE.TorusGeometry(0.2, 0.025, 5, 20, Math.PI), 0xffffff, false);
+        stripe.rotation.y = Math.PI / 2;
+        stripe.position.y = 0.25;
+        h.add(shell, stripe);
         break;
       }
       case 'headphones': {
-        const band = part(new THREE.TorusGeometry(0.27, 0.035, 5, 12, Math.PI), look.cap);
-        band.position.y = 0.02;
-        const l = part(new THREE.CylinderGeometry(0.09, 0.09, 0.08, 10), look.cap);
-        l.rotation.z = Math.PI / 2;
-        l.position.x = -0.27;
-        const r = l.clone();
-        r.position.x = 0.27;
-        this.head.add(band, l, r);
+        const hair = part(new THREE.SphereGeometry(0.21, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2.2), 0x2c1b10);
+        hair.position.y = 0.25;
+        const band = part(new THREE.TorusGeometry(0.22, 0.03, 6, 16, Math.PI), look.cap);
+        band.position.y = 0.22;
+        const cupGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.07, 12);
+        cupGeo.rotateZ(Math.PI / 2);
+        const l = part(cupGeo, look.cap);
+        l.position.set(-0.21, 0.2, 0);
+        const r = part(cupGeo, look.cap);
+        r.position.set(0.21, 0.2, 0);
+        h.add(hair, band, l, r);
         break;
       }
       case 'hood': {
-        const hood = part(new THREE.SphereGeometry(0.3, 10, 7, 0, Math.PI * 2, 0, Math.PI / 1.6), look.cap);
-        hood.position.set(0, 0, 0.04);
+        const hood = part(new THREE.SphereGeometry(0.25, 16, 10, 0, Math.PI * 2, 0, Math.PI / 1.55), look.cap);
+        hood.position.set(0, 0.22, 0.03);
         hood.rotation.x = -0.35;
-        this.head.add(hood);
+        h.add(hood);
         break;
       }
     }
   }
 
-  /** Poses the rig. Cheap: only rotations on a handful of groups. */
+  /** Computes target joint angles for the current state, then eases toward them. */
   pose(p: CourierPose): void {
+    const t = this.tgt;
+    const dt = Math.min(0.1, Math.max(0.0001, p.dt));
+    Object.assign(t, ZERO);
     const s = Math.sin(p.phase);
     const c = Math.cos(p.phase);
-    this.body.rotation.set(0, 0, 0);
-    this.body.position.set(0, 0, 0);
-    this.hips.rotation.set(0, 0, 0);
-    this.head.rotation.set(0, 0, 0);
+    let rate = 18;
+
+    // Landing: compress (spring), then settle.
+    if (this.wasAirborne && !p.airborne && !p.wallrun && !p.drone) this.squashV -= 3.2;
+    this.wasAirborne = p.airborne;
+
     if (p.dead > 0) {
-      this.body.rotation.x = p.dead * 1.4;
-      this.body.position.y = -p.dead * 0.4;
-      this.armL.rotation.set(-2.6 * p.dead, 0, -0.4);
-      this.armR.rotation.set(-2.6 * p.dead, 0, 0.4);
-      this.legL.rotation.x = 0.4;
-      this.legR.rotation.x = -0.3;
-      return;
+      const d = p.dead;
+      t.hipsX = d * 1.3;
+      t.hipsY = -d * 0.45;
+      t.spineX = d * 0.3;
+      t.headX = -0.5 * d;
+      t.armLX = -2.2 * d;
+      t.armRX = -2.6 * d;
+      t.armLZ = -0.9 * d;
+      t.armRZ = 0.9 * d;
+      t.legLX = 0.5;
+      t.legRX = -0.2;
+      t.kneeL = -0.8;
+      t.kneeR = -0.3;
+      rate = 10;
+    } else if (p.drone) {
+      // Hanging from the drone: arms overhead, legs dangling and swaying.
+      t.armLX = 3.0;
+      t.armRX = 3.0;
+      t.armLZ = 0.15;
+      t.armRZ = -0.15;
+      t.elbowL = 0.3;
+      t.elbowR = 0.3;
+      t.legLX = 0.25 + s * 0.2;
+      t.legRX = -0.05 - s * 0.2;
+      t.kneeL = -0.6;
+      t.kneeR = -0.3;
+      t.footL = 0.4;
+      t.footR = 0.4;
+      t.spineX = 0.1;
+      rate = 8;
+    } else if (p.sliding) {
+      // Baseball slide: hips rock back so the torso lies back and the legs shoot forward
+      // (positive hip pitch = lean back), lead leg straight, trailing leg tucked under.
+      t.hipsY = -0.62;
+      t.hipsX = 1.15;
+      t.spineX = -0.3;
+      t.headX = -0.55;
+      t.legLX = 0.3;
+      t.kneeL = -0.05;
+      t.footL = -0.25;
+      t.legRX = -0.35;
+      t.kneeR = -1.7;
+      t.footR = 0.3;
+      t.armLX = -0.7;
+      t.armLZ = -0.55;
+      t.elbowL = 0.3;
+      t.armRX = 1.1;
+      t.armRZ = 0.5;
+      t.elbowR = 0.9;
+      rate = 22;
+    } else if (p.airborne && !p.wallrun) {
+      // Leap: rising = stretched reach, falling = legs reaching for the roof.
+      const rising = THREE.MathUtils.clamp(p.vy / 10, -1, 1);
+      t.hipsX = -0.15;
+      t.spineX = 0.08 * rising;
+      t.legLX = 1.1 + rising * 0.3;
+      t.kneeL = -1.5 - rising * 0.2;
+      t.legRX = -0.35 + (1 - rising) * 0.25;
+      t.kneeR = -0.9 + rising * 0.4;
+      t.footL = 0.3;
+      t.footR = 0.5;
+      t.armLX = 2.4 * (0.4 + 0.6 * Math.max(0, rising));
+      t.armRX = -0.9;
+      t.armLZ = -0.25;
+      t.armRZ = 0.45;
+      t.elbowL = 0.5;
+      t.elbowR = 1.0;
+      rate = 14;
+    } else if (p.running || p.wallrun) {
+      // Run cycle with counter-rotating shoulders and hips, knee lift on the swing leg.
+      const stride = THREE.MathUtils.clamp(0.75 + p.speed * 0.015, 0.75, 1.15);
+      t.hipsY = -0.04 + Math.abs(c) * 0.07;
+      // Negative pitch leans forward; lean more as speed builds.
+      t.hipsX = -(0.12 + p.speed * 0.007);
+      t.hipsYaw = -s * 0.18;
+      t.spineYaw = s * 0.3;
+      t.spineX = -0.06;
+      t.headX = 0.22;
+      t.legLX = s * stride;
+      t.legRX = -s * stride;
+      t.kneeL = -(0.25 + Math.max(0, Math.sin(p.phase + 1.2)) * 1.6);
+      t.kneeR = -(0.25 + Math.max(0, Math.sin(p.phase + 1.2 + Math.PI)) * 1.6);
+      t.footL = Math.max(0, -s) * 0.4;
+      t.footR = Math.max(0, s) * 0.4;
+      t.armLX = -s * 1.0;
+      t.armRX = s * 1.0;
+      t.armLZ = -0.12;
+      t.armRZ = 0.12;
+      t.elbowL = 1.35 + Math.max(0, -s) * 0.3;
+      t.elbowR = 1.35 + Math.max(0, s) * 0.3;
+      if (p.wallrun) {
+        // Lean into the billboard with the wall-side hand trailing along it.
+        t.spineRoll = p.wallSide * 0.25;
+        if (p.wallSide < 0) {
+          t.armLZ = -1.3;
+          t.armLX = 0.3;
+          t.elbowL = 0.2;
+        } else {
+          t.armRZ = 1.3;
+          t.armRX = 0.3;
+          t.elbowR = 0.2;
+        }
+      }
+      rate = 30;
+    } else {
+      // Idle: breathing, weight shift, relaxed arms.
+      this.idleT += dt;
+      const b = Math.sin(this.idleT * 2.2);
+      t.hipsY = b * 0.012;
+      t.spineX = 0.02 + b * 0.02;
+      t.hipsYaw = Math.sin(this.idleT * 0.7) * 0.06;
+      t.headX = Math.sin(this.idleT * 0.9) * 0.05;
+      t.armLZ = -0.18;
+      t.armRZ = 0.18;
+      t.elbowL = 0.25;
+      t.elbowR = 0.25;
+      t.legLZ = -0.05;
+      t.legRZ = 0.05;
+      t.kneeL = -0.08;
+      t.kneeR = -0.04;
+      rate = 6;
     }
-    if (p.drone) {
-      // Hanging from the drone: arms up, legs dangling.
-      this.armL.rotation.set(Math.PI, 0, 0.15);
-      this.armR.rotation.set(Math.PI, 0, -0.15);
-      this.legL.rotation.x = 0.2 + s * 0.15;
-      this.legR.rotation.x = -0.1 - s * 0.15;
-      this.shinL.rotation.x = 0.3;
-      this.shinR.rotation.x = 0.4;
-      return;
+
+    this.tumble = damp(this.tumble, p.dead * 0.5, 8, dt);
+
+    // Blend every joint toward its target.
+    const cur = this.cur;
+    for (let i = 0; i < JOINT_KEYS.length; i++) {
+      const k = JOINT_KEYS[i] as keyof Joints;
+      cur[k] = damp(cur[k], t[k], rate, dt);
     }
-    if (p.sliding) {
-      this.body.position.y = -0.55;
-      this.hips.rotation.x = 0.9;
-      this.head.rotation.x = -0.7;
-      this.legL.rotation.x = -1.45;
-      this.legR.rotation.x = -1.2;
-      this.shinL.rotation.x = 0.2;
-      this.shinR.rotation.x = 0.6;
-      this.armL.rotation.set(0.6, 0, -0.6);
-      this.armR.rotation.set(-1.2, 0, 0.3);
-      return;
-    }
-    if (p.airborne && !p.wallrun) {
-      // Tucked leap.
-      this.hips.rotation.x = -0.15;
-      this.legL.rotation.x = -1.1;
-      this.shinL.rotation.x = 1.4;
-      this.legR.rotation.x = 0.5;
-      this.shinR.rotation.x = 0.9;
-      this.armL.rotation.set(-2.4, 0, -0.3);
-      this.armR.rotation.set(0.9, 0, 0.3);
-      return;
-    }
-    // Run cycle (also used on billboards).
-    this.hips.rotation.x = -0.18;
-    this.body.position.y = Math.abs(c) * 0.08;
-    this.legL.rotation.x = s * 0.95;
-    this.legR.rotation.x = -s * 0.95;
-    this.shinL.rotation.x = Math.max(0, -s) * 1.4 + 0.2;
-    this.shinR.rotation.x = Math.max(0, s) * 1.4 + 0.2;
-    this.armL.rotation.set(-s * 1.0, 0, -0.1);
-    this.armR.rotation.set(s * 1.0, 0, 0.1);
-    this.head.rotation.x = 0.1;
+
+    // Squash/stretch spring (stretch while rising fast).
+    const stretchTarget = p.airborne && !p.drone ? THREE.MathUtils.clamp(p.vy * 0.008, -0.06, 0.1) : 0;
+    this.squashV += (-(this.squash - stretchTarget) * 180 - this.squashV * 16) * dt;
+    this.squash += this.squashV * dt;
+    const sq = THREE.MathUtils.clamp(this.squash, -0.25, 0.2);
+
+    // Bag lags behind the torso (secondary motion).
+    const bagTarget = p.running ? -c * 0.12 : p.airborne ? -p.vy * 0.02 : 0;
+    this.bagV += ((bagTarget - this.bagSwing) * 120 - this.bagV * 10) * dt;
+    this.bagSwing += this.bagV * dt;
+
+    this.apply(sq);
+  }
+
+  private apply(sq: number): void {
+    const j = this.cur;
+    this.body.scale.set(1 - sq * 0.5, 1 + sq, 1 - sq * 0.5);
+    this.hips.position.y = 0.95 + j.hipsY;
+    this.hips.rotation.set(j.hipsX, j.hipsYaw, 0);
+    this.spine.rotation.set(j.spineX, j.spineYaw, j.spineRoll);
+    this.head.rotation.set(j.headX, -j.spineYaw * 0.6, 0);
+    this.armL.rotation.set(j.armLX, 0, j.armLZ);
+    this.armR.rotation.set(j.armRX, 0, j.armRZ);
+    // Elbows bend forward (positive x brings the hand up in front).
+    this.elbowL.rotation.x = j.elbowL;
+    this.elbowR.rotation.x = j.elbowR;
+    this.legL.rotation.set(j.legLX, 0, j.legLZ);
+    this.legR.rotation.set(j.legRX, 0, j.legRZ);
+    this.kneeL.rotation.x = j.kneeL;
+    this.kneeR.rotation.x = j.kneeR;
+    this.footL.rotation.x = j.footL;
+    this.footR.rotation.x = j.footR;
+    this.bag.rotation.x = this.bagSwing;
+    this.body.rotation.x = this.tumble;
   }
 
   dispose(): void {
@@ -236,3 +475,6 @@ export class Courier {
     for (const m of this.materials) m.dispose();
   }
 }
+
+const ZERO = zeroJoints();
+const JOINT_KEYS = Object.keys(ZERO) as (keyof Joints)[];

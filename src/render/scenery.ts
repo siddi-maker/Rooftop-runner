@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { LANE_X } from '../game/constants';
 import { WALLRUN_X_OFFSET } from '../game/player';
 import type { Track } from '../game/track';
-import { billboardTexture, BRANDS } from './props';
+import { billboardTexture, BRANDS, obstacleGeometry } from './props';
 import { ToonInstanced, buildingMaterial, outlineMaterial, outlineGeometry, toonMaterial } from './toon';
 
 export const ROOF_WIDTH = 9.4;
@@ -30,6 +30,9 @@ export class Scenery {
   readonly buildings: ToonInstanced;
   readonly antennas: ToonInstanced;
   readonly lips: ToonInstanced;
+  readonly cornices: ToonInstanced;
+  readonly roofTanks: ToonInstanced;
+  readonly roofUnits: ToonInstanced;
   readonly poles: ToonInstanced;
   readonly bulbs: THREE.InstancedMesh;
   readonly street: THREE.Mesh;
@@ -47,6 +50,9 @@ export class Scenery {
     this.buildings = new ToonInstanced(scene, box, this.buildingMat, 64, 0.006);
     this.antennas = new ToonInstanced(scene, box, toonMaterial(0x2c2440), 64, 0.02);
     this.lips = new ToonInstanced(scene, box, toonMaterial(0x9a7a8c), 96, 0.012);
+    this.cornices = new ToonInstanced(scene, box, toonMaterial(0x8a6878), 140, 0.006);
+    this.roofTanks = new ToonInstanced(scene, obstacleGeometry('tank'), toonMaterial(0x5a78a8), 48, 0.01);
+    this.roofUnits = new ToonInstanced(scene, obstacleGeometry('aircon'), toonMaterial(0xa9b2bd), 64, 0.01);
     this.poles = new ToonInstanced(scene, box, toonMaterial(0x2c2440), 64, null);
     this.bulbs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.11, 0), new THREE.MeshBasicMaterial(), 600);
     this.bulbs.frustumCulled = false;
@@ -100,6 +106,9 @@ export class Scenery {
     // Neighbouring buildings, two rows on each side.
     let b = 0;
     let a = 0;
+    let co = 0;
+    let rt = 0;
+    let ru = 0;
     const first = Math.floor((origin - BEHIND) / SLICE);
     const last = Math.floor((origin + AHEAD) / SLICE);
     const rows = quality === 'high' ? 2 : 1;
@@ -119,6 +128,28 @@ export class Scenery {
           s.set(w, h - bottom, d);
           this.buildings.setMatrixAt(b, m.compose(v, q, s));
           this.buildings.setColorAt(b++, c.set(BUILDING_COLORS[Math.floor(hash(k, salt + 6) * BUILDING_COLORS.length)] as number));
+          // Cornice: a slightly wider cap breaks up the plain box silhouette.
+          if (co < 138) {
+            v.set(x, h + 0.25, -(zc - origin));
+            s.set(w + 0.7, 0.5, d + 0.7);
+            this.cornices.setMatrixAt(co++, m.compose(v, q, s));
+            if (hash(k, salt + 11) < 0.5) {
+              v.set(x, h * 0.55 + bottom * 0.45, -(zc - origin));
+              s.set(w + 0.4, 0.35, d + 0.4);
+              this.cornices.setMatrixAt(co++, m.compose(v, q, s));
+            }
+          }
+          // Rooftop clutter.
+          if (row === 0 && hash(k, salt + 12) < 0.55 && rt < 48) {
+            v.set(x + (hash(k, salt + 13) - 0.5) * w * 0.5, h + 1.9, -(zc - origin) + (hash(k, salt + 14) - 0.5) * d * 0.4);
+            s.set(2.2, 3.4, 2.2);
+            this.roofTanks.setMatrixAt(rt++, m.compose(v, q, s));
+          }
+          if (hash(k, salt + 15) < 0.7 && ru < 63) {
+            v.set(x - (hash(k, salt + 16) - 0.5) * w * 0.6, h + 0.85, -(zc - origin) - (hash(k, salt + 17) - 0.3) * d * 0.4);
+            s.set(1.8, 1.2, 1.5);
+            this.roofUnits.setMatrixAt(ru++, m.compose(v, q, s));
+          }
           if (hash(k, salt + 7) < 0.45 && a < 62) {
             const ah = 2 + hash(k, salt + 8) * 6;
             v.set(x + (hash(k, salt + 9) - 0.5) * w * 0.6, h + ah / 2, -(zc - origin));
@@ -133,6 +164,9 @@ export class Scenery {
     }
     this.buildings.commit(b);
     this.antennas.commit(a);
+    this.cornices.commit(co);
+    this.roofTanks.commit(rt);
+    this.roofUnits.commit(ru);
 
     // Parapets along running roofs, string lights over some of them.
     let l = 0;
@@ -209,5 +243,6 @@ export class Scenery {
     this.buildings.setOutlineVisible(on);
     this.antennas.setOutlineVisible(on);
     this.lips.setOutlineVisible(on);
+    this.cornices.setOutlineVisible(on);
   }
 }

@@ -1,7 +1,7 @@
 import type { Game, GameState } from '../game/game';
 import type { PowerKind } from '../game/powerups';
 import type { Meta, RunSummary } from '../meta/meta';
-import { button, el } from './dom';
+import { button, el, toast } from './dom';
 import { MenuScreen } from './menu';
 import { ResultsScreen } from './results';
 import { ScoresScreen } from './scores';
@@ -50,6 +50,8 @@ export class UI {
   private multEl: HTMLElement;
   private powerEls: Record<PowerKind, { row: HTMLElement; bar: HTMLElement }>;
   private popups: HTMLElement;
+  private updateToast: HTMLButtonElement | null = null;
+  private pendingUpdate: (() => void) | null = null;
   private lastScore = -1;
   private lastDist = -1;
   private lastParcels = -1;
@@ -158,6 +160,38 @@ export class UI {
     this.show(this.game.state);
   }
 
+  /**
+   * Shows "Update ready – tap to reload". Never during a run (including paused runs):
+   * if one is in progress, the toast waits until it ends.
+   */
+  offerUpdate(apply: () => void): void {
+    this.pendingUpdate = apply;
+    this.syncUpdateToast();
+  }
+
+  private syncUpdateToast(): void {
+    const st = this.game.state;
+    const safe = st === 'menu' || st === 'gameover';
+    if (this.pendingUpdate && safe && !this.updateToast) {
+      const apply = this.pendingUpdate;
+      const b = button('Update ready – tap to reload', 'update-toast', () => {
+        b.disabled = true;
+        b.textContent = 'Updating…';
+        apply();
+      });
+      this.updateToast = b;
+      this.root.append(b);
+    } else if (this.updateToast && !safe) {
+      this.updateToast.remove();
+      this.updateToast = null;
+    }
+  }
+
+  /** Brief message (e.g. "Ready to play offline"). */
+  notice(text: string): void {
+    toast(this.root, text, 2600);
+  }
+
   /** Called by main once the run has been recorded. */
   showResults(s: RunSummary): void {
     this.results.show(s);
@@ -173,6 +207,7 @@ export class UI {
     this.results.root.classList.toggle('active', state === 'gameover');
     this.hud.classList.toggle('active', state === 'playing' || state === 'dying' || state === 'paused');
     if (state !== 'playing' && state !== 'dying') this.popups.replaceChildren();
+    this.syncUpdateToast();
   }
 
   /** Short comic-style text burst over the play area. */
@@ -212,11 +247,17 @@ export class UI {
     this.setPower('shield', Math.min(1, pw.shieldTime / pw.total.shield));
   }
 
+  private powerFrac: Record<PowerKind, number> = { magnet: -1, shield: -1, drone: -1, x2: -1 };
+
+  /** Updates a power-up bar only when it visibly changes (avoids per-frame string work). */
   private setPower(k: PowerKind, frac: number): void {
+    const q = frac > 0 ? Math.max(1, Math.round(frac * 100)) : 0;
+    if (q === this.powerFrac[k]) return;
     const e = this.powerEls[k];
-    const on = frac > 0;
-    if (e.row.classList.contains('on') !== on) e.row.classList.toggle('on', on);
-    if (on) e.bar.style.transform = `scaleX(${frac.toFixed(3)})`;
+    const on = q > 0;
+    if ((this.powerFrac[k] > 0) !== on) e.row.classList.toggle('on', on);
+    this.powerFrac[k] = q;
+    if (on) e.bar.style.transform = `scaleX(${q / 100})`;
   }
 
   get rootEl(): HTMLElement {

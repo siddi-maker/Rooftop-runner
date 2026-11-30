@@ -63,9 +63,17 @@ export class Renderer {
   private shake = 0;
   private flash = 0;
   private runPhase = 0;
+  private bodyYaw = 0;
+  private bob = 0;
   private deadT = 0;
   private quality: Quality = 'high';
   private origin = 0;
+  /** Dynamic resolution: 1 = full (capped) DPR; drops when frames run long. */
+  private resScale = 1;
+  private frameAcc = 0;
+  private frameCount = 0;
+  private slowWindows = 0;
+  private fastWindows = 0;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -153,7 +161,7 @@ export class Renderer {
     const w = window.innerWidth;
     const h = window.innerHeight;
     const cap = this.quality === 'low' ? 1.5 : 2;
-    const dpr = Math.min(window.devicePixelRatio || 1, cap);
+    const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, cap) * this.resScale);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     this.canvas.style.width = `${w}px`;
@@ -199,7 +207,41 @@ export class Renderer {
     }
   }
 
+  /**
+   * Keeps the frame rate steady by trading resolution: if 2s of frames average under
+   * ~50fps the render scale steps down; after a sustained stretch at 60fps it steps back up.
+   */
+  private adaptResolution(frameDt: number, active: boolean): void {
+    if (!active || frameDt <= 0 || frameDt > 0.25) return;
+    this.frameAcc += frameDt;
+    this.frameCount++;
+    if (this.frameAcc < 2) return;
+    const avg = this.frameAcc / this.frameCount;
+    this.frameAcc = 0;
+    this.frameCount = 0;
+    if (avg > 1 / 50) {
+      this.fastWindows = 0;
+      if (++this.slowWindows >= 1 && this.resScale > 0.6) {
+        this.resScale = Math.max(0.6, this.resScale - 0.15);
+        this.slowWindows = 0;
+        this.resize();
+      }
+    } else if (avg < 1 / 57) {
+      this.slowWindows = 0;
+      if (++this.fastWindows >= 3 && this.resScale < 1) {
+        this.resScale = Math.min(1, this.resScale + 0.1);
+        this.fastWindows = 0;
+        this.resize();
+      }
+    }
+  }
+
+  get renderScale(): number {
+    return this.resScale;
+  }
+
   render(game: Game, alpha: number, frameDt: number): void {
+    this.adaptResolution(frameDt, game.state === 'playing');
     const p = game.player;
     const playing = game.state === 'playing';
     this.time += frameDt;
@@ -281,14 +323,21 @@ export class Renderer {
     else if (playing) this.deadT = 0;
     if (playing) this.runPhase += frameDt * (6 + game.speed * 0.42);
     this.courier.pose({
+      dt: frameDt,
       phase: this.runPhase,
+      speed: game.speed,
+      vy: p.vy,
+      running: playing || game.state === 'paused',
       sliding: p.sliding,
-      airborne: !p.grounded,
+      airborne: !p.grounded && !p.wallrun,
       wallrun: p.wallrun,
+      wallSide: p.wallSide === 0 ? -1 : 1,
       drone: p.drone,
       dead: this.deadT,
     });
-    this.player.rotation.set(0, 0, p.wallrun ? -p.lean * 0.7 : -p.lean * 0.22);
+    // Bank into lane changes and turn the body toward where it's heading.
+    this.bodyYaw += (-p.lean * 0.45 - this.bodyYaw) * (1 - Math.exp(-frameDt * 14));
+    this.player.rotation.set(0, this.bodyYaw, p.wallrun ? -p.lean * 0.45 : -p.lean * 0.2);
     this.shieldBubble.visible = game.power.shield || (game.grace > 0 && Math.floor(game.grace * 12) % 2 === 0);
     this.drone.visible = p.drone;
     for (const rot of this.rotors) rot.rotation.y = this.time * 40;
@@ -301,9 +350,17 @@ export class Renderer {
     this.post.render(this.scene, this.camera, playing ? Math.min(1, speed01) : 0, this.time, this.flash);
   }
 
+  /** Dev only: fixed camera offset from the player (for inspecting animation). */
+  debugCam: { x: number; y: number; z: number } | null = null;
+
   private updateCamera(game: Game, frameDt: number): void {
     const p = game.player;
     const cam = this.camera;
+    if (this.debugCam) {
+      cam.position.set(p.x + this.debugCam.x, p.y + this.debugCam.y, this.debugCam.z);
+      cam.lookAt(p.x, p.y + 0.9, 0);
+      return;
+    }
     const k = 1 - Math.exp(-frameDt * 10);
     this.camTilt += ((p.wallrun ? p.lean * 0.12 : p.lean * 0.06) - this.camTilt) * k;
     const camX = p.x * 0.55;
@@ -311,7 +368,12 @@ export class Renderer {
     const base = p.drone ? p.y - 3.2 : p.wallrun ? p.wallH : p.lastRoof;
     const targetY = base + 4.8 + Math.max(0, p.y - base) * 0.35;
     cam.position.y += (targetY - cam.position.y) * (1 - Math.exp(-frameDt * 6));
-    cam.position.z = 7.5;
+    // Pull back a touch as speed builds; a gentle footstep bob while running on a roof.
+    const speed01 = Math.max(0, (game.speed - 11) / 15);
+    cam.position.z = 7.5 + speed01 * 1.2;
+    if (game.state === 'playing' && p.grounded && !p.sliding) this.bob = Math.sin(this.runPhase * 2) * 0.05;
+    else this.bob *= 0.9;
+    cam.position.y += this.bob * k;
     // Widen the FOV with speed for a sense of velocity; portrait needs a wider base FOV.
     const portrait = cam.aspect < 0.75;
     const fov = (portrait ? 68 : 58) + Math.max(0, game.speed - 11) * 0.35 + (p.drone ? 4 : 0);

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Rooftop Runner app icon: dusk sky, skyline, and a flying parcel with speed lines. Full-bleed for maskable use. -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a1b5d"/>
+      <stop offset="0.45" stop-color="#b3417a"/>
+      <stop offset="0.8" stop-color="#ff8a3d"/>
+      <stop offset="1" stop-color="#ffb36b"/>
+    </linearGradient>
+    <pattern id="dots" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <circle cx="7" cy="7" r="2.2" fill="#140b1f" opacity="0.18"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="512" fill="url(#sky)"/>
+  <rect width="512" height="512" fill="url(#dots)"/>
+  <circle cx="160" cy="330" r="92" fill="#ffe2a0"/>
+  <!-- Skyline -->
+  <path fill="#3d1d4f" d="M0 372 h46 v-70 h40 v40 h30 v-96 h52 v60 h28 v-34 h44 v80 h34 v-120 h56 v76 h30 v-44 h48 v66 h40 v-30 h64 V512 H0 Z"/>
+  <g fill="#ffcf7a">
+    <rect x="128" y="270" width="10" height="12"/><rect x="146" y="290" width="10" height="12"/>
+    <rect x="300" y="240" width="10" height="12"/><rect x="318" y="262" width="10" height="12"/>
+    <rect x="300" y="286" width="10" height="12"/><rect x="420" y="320" width="10" height="12"/>
+  </g>
+  <!-- Running roof -->
+  <path fill="#140b1f" d="M0 420 L512 400 V512 H0 Z"/>
+  <path fill="#5b4466" d="M0 428 L512 408 V512 H0 Z"/>
+  <!-- Speed lines -->
+  <g stroke="#fff6e8" stroke-width="12" stroke-linecap="round">
+    <line x1="86" y1="196" x2="190" y2="196"/>
+    <line x1="60" y1="236" x2="176" y2="236"/>
+    <line x1="104" y1="276" x2="186" y2="276"/>
+  </g>
+  <!-- Parcel -->
+  <g transform="translate(296 236) rotate(-12)">
+    <rect x="-96" y="-78" width="192" height="156" rx="14" fill="#ff7a2f" stroke="#140b1f" stroke-width="16"/>
+    <rect x="-20" y="-78" width="40" height="156" fill="#ffd23f" stroke="#140b1f" stroke-width="10"/>
+    <path d="M-96 -20 H96" stroke="#140b1f" stroke-width="10"/>
+  </g>
+</svg>

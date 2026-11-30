@@ -47,6 +47,18 @@ export interface RunResult {
   time: number;
 }
 
+/** Shared payload-free events, so the hot path never allocates event objects. */
+const SIMPLE_EVENTS = {
+  jump: { type: 'jump' },
+  slide: { type: 'slide' },
+  land: { type: 'land' },
+  lane: { type: 'lane' },
+  bump: { type: 'bump' },
+  wallrun: { type: 'wallrun' },
+  parcel: { type: 'parcel' },
+  shield: { type: 'shield' },
+} as const satisfies Record<string, GameEvent>;
+
 /** Parcel/pickup pickup reach around the player centre. */
 const COLLECT_X = 0.9;
 const COLLECT_Z = 1.0;
@@ -208,7 +220,7 @@ export class Game {
         case 'lane':
         case 'bump':
         case 'wallrun':
-          this.emit({ type: e });
+          this.emit(SIMPLE_EVENTS[e]);
           break;
         case 'fall':
         case 'wall':
@@ -279,7 +291,7 @@ export class Game {
       if (Math.abs(c.x - cx) < COLLECT_X && Math.abs(c.y - cy) < reachY && Math.abs(c.z - cz) < COLLECT_Z) {
         c.active = false;
         this.parcels++;
-        this.emit({ type: 'parcel' });
+        this.emit(SIMPLE_EVENTS.parcel);
       }
     }
     for (const k of this.track.pickups) {
@@ -344,7 +356,7 @@ export class Game {
   private breakShield(): void {
     this.power.shield = false;
     this.grace = GRACE_TIME;
-    this.emit({ type: 'shield' });
+    this.emit(SIMPLE_EVENTS.shield);
   }
 
   private die(cause: DeathCause): void {

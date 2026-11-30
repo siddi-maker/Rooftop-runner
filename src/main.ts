@@ -9,6 +9,7 @@ import { bindKeyboard } from './input/keyboard';
 import { bindTouch, preventBrowserGestures } from './input/touch';
 import { characterById } from './meta/characters';
 import { Meta } from './meta/meta';
+import { setupPwa } from './pwa';
 import { Renderer } from './render/renderer';
 import { UI, setClickSound } from './ui/ui';
 
@@ -136,6 +137,17 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('blur', () => game.pause());
 window.addEventListener('resize', () => renderer.resize());
+
+// WebGL can lose its context (e.g. iOS reclaiming GPU memory in the background).
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  game.pause();
+});
+canvas.addEventListener('webglcontextrestored', () => {
+  // Rebuilding every GPU resource by hand isn't worth it: reload, but never mid-run.
+  if (game.state === 'menu' || game.state === 'gameover') location.reload();
+  else game.on((e) => e.type === 'state' && (e.state === 'menu' || e.state === 'gameover') && location.reload());
+});
 window.addEventListener('orientationchange', () => setTimeout(() => renderer.resize(), 200));
 
 // Show a world behind the menu.
@@ -151,5 +163,11 @@ const loop = new FixedLoop(
   },
 );
 loop.start();
+document.getElementById('boot')?.remove();
+
+setupPwa({
+  onUpdateReady: (apply) => ui.offerUpdate(apply),
+  onOfflineReady: () => ui.notice('Ready to play offline'),
+});
 
 if (import.meta.env.DEV) Object.assign(window, { game, renderer, audio, meta });

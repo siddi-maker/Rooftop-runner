@@ -6,11 +6,30 @@
       name="viewport"
       content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#2a1b3d" />
-    <meta name="description" content="Rooftop Runner — parkour across city rooftops at dusk." />
     <title>Rooftop Runner</title>
+    <meta name="description" content="Parkour across city rooftops at dusk. An original 3D endless runner that works offline." />
+    <meta name="theme-color" content="#2a1b3d" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="format-detection" content="telephone=no" />
+    <!-- iOS home-screen app -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Rooftop" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <style>
+      /* Shown until the game boots, so a cold start never flashes white. */
+      html, body { margin: 0; height: 100%; background: #2a1b3d; }
+      #boot {
+        position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+        color: #ffd23f; font: 700 28px Impact, 'Arial Black', sans-serif; letter-spacing: 1px;
+      }
+    </style>
   </head>
   <body>
+    <div id="boot">Loading…</div>
     <canvas id="game"></canvas>
     <div id="ui"></div>
     <script type="module" src="/src/main.ts"></script>

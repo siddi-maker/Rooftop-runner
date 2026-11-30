@@ -539,3 +539,27 @@ table.scores b { font-size: 16px; color: var(--paper); }
   .missions-card { font-size: 13px; padding: 8px 12px; }
   .missions-card li { padding: 2px 0; }
 }
+
+/* Update-ready toast: shown only on the menu / results, never during a run. */
+.btn.update-toast {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--safe-top) + 10px);
+  transform: translateX(-50%);
+  min-width: 0;
+  min-height: 48px;
+  padding: 8px 18px;
+  font-size: 20px;
+  background: var(--yellow);
+  color: var(--ink);
+  text-shadow: none;
+  white-space: nowrap;
+  pointer-events: auto;
+  z-index: 30;
+  animation: slide-in 0.35s ease-out;
+}
+.btn.update-toast:active { transform: translateX(-50%) translateY(4px); }
+@keyframes slide-in {
+  from { transform: translate(-50%, -80px); }
+  to { transform: translate(-50%, 0); }
+}
