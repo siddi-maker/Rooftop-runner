@@ -15,12 +15,27 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = ''):
   return e;
 }
 
+let clickSound: () => void = () => {};
+/** Hook for the UI click sound (set by main once audio exists). */
+export function setClickSound(fn: () => void): void {
+  clickSound = fn;
+}
+
+const NEAR_MISS_WORDS = ['NICE!', 'WHOOSH!', 'CLOSE ONE!', 'SWEET!', 'ZOOM!'];
+const PICKUP_WORDS: Record<PowerKind, string> = {
+  magnet: 'MAGNET!',
+  shield: 'SHIELD UP!',
+  drone: 'LIFT OFF!',
+  x2: 'DOUBLE!',
+};
+
 function button(label: string, cls: string, onClick: () => void): HTMLButtonElement {
   const b = el('button', `btn ${cls}`, label);
   b.type = 'button';
   b.addEventListener('click', (e) => {
     e.stopPropagation();
     b.blur();
+    clickSound();
     onClick();
   });
   // Don't let a tap on a button also count as a swipe start on the canvas.
@@ -46,11 +61,11 @@ export class UI {
 
   constructor(root: HTMLElement, private game: Game, private onFirstInteraction: () => void) {
     // Menu
-    const menu = el('div', 'screen');
+    const menu = el('div', 'screen menu');
     menu.append(
       el('h1', 'logo', 'Rooftop<br/>Runner'),
       button('Play', '', () => this.play()),
-      el('div', 'hint', 'Swipe ← → to switch lanes, ↑ to jump, ↓ to slide.<br/>Desktop: arrows / WASD, Space, P to pause.'),
+      el('div', 'menu-hint', 'Swipe ← → to switch lanes, ↑ to jump, ↓ to slide.<br/>Keyboard: arrows / WASD, Space, P to pause.'),
     );
     // Pause
     const pause = el('div', 'screen dim');
@@ -101,17 +116,22 @@ export class UI {
         case 'state':
           this.show(e.state);
           break;
-        case 'nearMiss':
-          this.popup(e.combo > 1 ? `NICE! x${e.combo}` : 'NICE!', 'near');
+        case 'nearMiss': {
+          const w = NEAR_MISS_WORDS[(e.combo - 1) % NEAR_MISS_WORDS.length] as string;
+          this.popup(e.combo > 1 ? `${w} x${e.combo}` : w, 'near');
           break;
+        }
         case 'powerup':
-          this.popup(`${POWER_LABEL[e.kind].toUpperCase()}!`, `pw p-${e.kind}`);
+          this.popup(PICKUP_WORDS[e.kind], `pw p-${e.kind}`);
           break;
         case 'shield':
           this.popup('BLOCKED!', 'pw p-shield');
           break;
         case 'wallrun':
           this.popup('WHOOSH!', 'near');
+          break;
+        case 'hit':
+          this.popup(e.cause === 'fall' ? 'AAAAH!' : 'WHAM!', 'hit');
           break;
       }
     });

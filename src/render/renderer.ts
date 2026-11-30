@@ -1,106 +1,150 @@
 import * as THREE from 'three';
-import type { Game } from '../game/game';
-import { LANE_WIDTH, LANE_X, SIM_DT } from '../game/constants';
+import { SIM_DT, SPEED_MAX } from '../game/constants';
+import type { Game, GameEvent } from '../game/game';
 import type { ObstacleKind } from '../game/obstacles';
-import { WALLRUN_X_OFFSET } from '../game/player';
 import type { PowerKind } from '../game/powerups';
+import { Courier, type CourierLook, DEFAULT_LOOK } from './courier';
+import { Effects } from './effects';
+import { PostFX } from './post';
+import { OBSTACLE_COLORS, obstacleGeometry, parcelGeometry } from './props';
+import { ROOF_WIDTH, Scenery } from './scenery';
+import { Sky } from './sky';
+import { PALETTE, ToonInstanced, addOutline, toonMaterial } from './toon';
 
+const MAX_PER_KIND = 64;
+const MAX_ROOFS = 64;
 const MAX_PARCELS = 400;
 const MAX_PICKUPS = 8;
-const MAX_WALLS = 8;
-const PICKUP_COLORS: Record<PowerKind, number> = {
+const BUILDING_DEPTH = 40;
+const KINDS: readonly ObstacleKind[] = ['aircon', 'pipe', 'sign', 'tank'];
+
+export const PICKUP_COLORS: Record<PowerKind, number> = {
   magnet: 0xff3b5c,
   shield: 0x3ee0ff,
   drone: 0x7cff5b,
   x2: 0xffd23f,
 };
 
-const MAX_PER_KIND = 64;
-const MAX_ROOFS = 64;
-const BUILDING_DEPTH = 40;
-const ROOF_WIDTH = LANE_WIDTH * 3 + 2.2;
-
 export type Quality = 'low' | 'high';
 
 /**
- * Greybox renderer. Everything dynamic is drawn with InstancedMesh and matrices are
- * rewritten in place each frame, so nothing is allocated per frame.
+ * Comic-book renderer: toon materials with inverted-hull outlines, halftone post pass,
+ * dusk sky. Everything dynamic is instanced; matrices are rewritten in place each frame,
+ * so nothing is allocated per frame.
  */
 export class Renderer {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(62, 1, 0.1, 260);
-  private obstacleMeshes: Record<ObstacleKind, THREE.InstancedMesh>;
-  private roofs: THREE.InstancedMesh;
-  private ramps: THREE.InstancedMesh;
-  private walls: THREE.InstancedMesh;
-  private parcels: THREE.InstancedMesh;
-  private pickups: THREE.InstancedMesh;
-  private shieldBubble: THREE.Mesh;
-  private rotor: THREE.Mesh;
-  private color = new THREE.Color();
-  private axisY = new THREE.Vector3(0, 1, 0);
-  private axisX = new THREE.Vector3(1, 0, 0);
-  private spin = 0;
+  readonly camera = new THREE.PerspectiveCamera(62, 1, 0.1, 900);
+  private obstacles: Record<ObstacleKind, ToonInstanced>;
+  private roofs: ToonInstanced;
+  private ramps: ToonInstanced;
+  private parcels: ToonInstanced;
+  private pickups: ToonInstanced;
+  private scenery: Scenery;
+  private sky = new Sky();
+  private effects: Effects;
+  private post: PostFX;
+  private courier: Courier;
   private player = new THREE.Group();
-  private body: THREE.Mesh;
-  private head: THREE.Mesh;
+  private shieldBubble: THREE.Mesh;
+  private drone = new THREE.Group();
+  private rotors: THREE.Mesh[] = [];
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private v = new THREE.Vector3();
   private s = new THREE.Vector3();
+  private c = new THREE.Color();
+  private axisY = new THREE.Vector3(0, 1, 0);
+  private axisX = new THREE.Vector3(1, 0, 0);
+  private spin = 0;
+  private time = 0;
   private camTilt = 0;
+  private shake = 0;
+  private flash = 0;
+  private runPhase = 0;
+  private deadT = 0;
   private quality: Quality = 'high';
+  private origin = 0;
 
   constructor(private canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setClearColor(0x2a1b3d);
-    this.scene.fog = new THREE.Fog(0x2a1b3d, 70, 200);
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    this.renderer.setClearColor(PALETTE.skyTop);
+    this.scene.fog = new THREE.Fog(PALETTE.fog, 70, 230);
 
-    this.scene.add(new THREE.HemisphereLight(0xffd2a1, 0x3b2a5a, 1.6));
-    const sun = new THREE.DirectionalLight(0xffb070, 1.6);
-    sun.position.set(-4, 8, -6);
-    this.scene.add(sun);
+    this.scene.add(new THREE.HemisphereLight(0xffd9b0, 0x4a2a6a, 1.2));
+    const key = new THREE.DirectionalLight(0xffc48a, 2.2);
+    key.position.set(-5, 9, 7);
+    this.scene.add(key);
+    const rim = new THREE.DirectionalLight(0xff7ac8, 0.8);
+    rim.position.set(6, 3, -8);
+    this.scene.add(rim);
+    this.scene.add(this.sky.group);
 
+    this.scenery = new Scenery(this.scene);
     const box = new THREE.BoxGeometry(1, 1, 1);
-    const mk = (color: number, count: number, geo: THREE.BufferGeometry = box): THREE.InstancedMesh => {
-      const mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color }), count);
-      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      mesh.count = 0;
-      mesh.frustumCulled = false;
-      this.scene.add(mesh);
-      return mesh;
+    this.roofs = new ToonInstanced(this.scene, box, this.scenery.buildingMat, MAX_ROOFS, 0.005);
+    this.ramps = new ToonInstanced(this.scene, box, toonMaterial(0xa0788a), MAX_ROOFS, 0.008);
+    this.obstacles = {
+      aircon: new ToonInstanced(this.scene, obstacleGeometry('aircon'), toonMaterial(OBSTACLE_COLORS.aircon), MAX_PER_KIND),
+      pipe: new ToonInstanced(this.scene, obstacleGeometry('pipe'), toonMaterial(OBSTACLE_COLORS.pipe), MAX_PER_KIND),
+      sign: new ToonInstanced(this.scene, obstacleGeometry('sign'), toonMaterial(OBSTACLE_COLORS.sign), MAX_PER_KIND),
+      tank: new ToonInstanced(this.scene, obstacleGeometry('tank'), toonMaterial(OBSTACLE_COLORS.tank), MAX_PER_KIND),
     };
-    this.obstacleMeshes = {
-      aircon: mk(0x9aa7b0, MAX_PER_KIND),
-      pipe: mk(0xd9a441, MAX_PER_KIND),
-      sign: mk(0xe0525a, MAX_PER_KIND),
-      tank: mk(0x5b7fa6, MAX_PER_KIND),
-    };
-    this.roofs = mk(0x6b5a78, MAX_ROOFS);
-    this.ramps = mk(0x8a6f7d, MAX_ROOFS);
-    this.walls = mk(0xffe6b0, MAX_WALLS);
-    this.parcels = mk(0xffa53a, MAX_PARCELS);
-    this.pickups = mk(0xffffff, MAX_PICKUPS, new THREE.OctahedronGeometry(0.55));
-    this.pickups.setColorAt(0, this.color.set(0xffffff));
-
-    this.shieldBubble = new THREE.Mesh(
-      new THREE.SphereGeometry(1.25, 20, 14),
-      new THREE.MeshBasicMaterial({ color: 0x3ee0ff, transparent: true, opacity: 0.25, depthWrite: false }),
+    this.parcels = new ToonInstanced(this.scene, parcelGeometry(), toonMaterial(0xd99a5b), MAX_PARCELS, 0.007);
+    this.pickups = new ToonInstanced(
+      this.scene,
+      new THREE.OctahedronGeometry(0.6, 0),
+      toonMaterial(0xffffff, { emissive: 0x333333 }),
+      MAX_PICKUPS,
+      0.009,
     );
-    this.rotor = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.12, 0.5), new THREE.MeshLambertMaterial({ color: 0x7cff5b }));
+    this.pickups.setColorAt(0, this.c.set(0xffffff));
+    this.effects = new Effects(this.scene);
 
-    this.body = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.2, 0.5), new THREE.MeshLambertMaterial({ color: 0xff7a2f }));
-    this.head = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.MeshLambertMaterial({ color: 0xf2c59b }));
-    this.player.add(this.body, this.head, this.shieldBubble, this.rotor);
+    // Player: courier + shield bubble + carrier drone.
+    this.courier = new Courier(DEFAULT_LOOK);
+    this.player.add(this.courier.root);
+    this.shieldBubble = new THREE.Mesh(
+      new THREE.SphereGeometry(1.3, 20, 14),
+      new THREE.MeshBasicMaterial({ color: 0x3ee0ff, transparent: true, opacity: 0.22, depthWrite: false }),
+    );
+    this.shieldBubble.position.y = 0.95;
+    this.player.add(this.shieldBubble);
+    const droneBody = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.25, 0.9), toonMaterial(0x7cff5b));
+    addOutline(droneBody, 0.008);
+    this.drone.add(droneBody);
+    for (let i = 0; i < 4; i++) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.08, 0.08), toonMaterial(0x2c2440));
+      arm.rotation.y = Math.PI / 4 + (i * Math.PI) / 2;
+      arm.position.set(Math.cos(arm.rotation.y) * 0.5, 0.05, -Math.sin(arm.rotation.y) * 0.5);
+      const rotor = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.32, 0.32, 0.03, 12),
+        new THREE.MeshBasicMaterial({ color: 0xfff6e8, transparent: true, opacity: 0.6 }),
+      );
+      rotor.position.set(Math.cos(arm.rotation.y) * 0.85, 0.15, -Math.sin(arm.rotation.y) * 0.85);
+      this.rotors.push(rotor);
+      this.drone.add(arm, rotor);
+    }
+    this.drone.position.y = 2.35;
+    this.player.add(this.drone);
     this.scene.add(this.player);
 
+    this.post = new PostFX(this.renderer);
     this.camera.position.set(0, 4.8, 7.5);
     this.resize();
   }
 
+  setLook(look: CourierLook): void {
+    this.player.remove(this.courier.root);
+    this.courier.dispose();
+    this.courier = new Courier(look);
+    this.player.add(this.courier.root);
+  }
+
   setQuality(q: Quality): void {
     this.quality = q;
+    this.post.enabled = q === 'high';
     this.resize();
   }
 
@@ -108,137 +152,183 @@ export class Renderer {
     const w = window.innerWidth;
     const h = window.innerHeight;
     const cap = this.quality === 'low' ? 1.5 : 2;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
+    const dpr = Math.min(window.devicePixelRatio || 1, cap);
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     this.canvas.style.width = `${w}px`;
     this.canvas.style.height = `${h}px`;
     this.camera.aspect = w / h;
-    // Portrait phones need a wider vertical FOV so all three lanes stay visible.
-    this.camera.fov = w / h < 0.75 ? 70 : 60;
     this.camera.updateProjectionMatrix();
+    this.post.setSize(w, h, dpr);
+  }
+
+  /** Visual reactions to game events. */
+  onEvent(game: Game, e: GameEvent): void {
+    const p = game.player;
+    const y = p.y + 1;
+    switch (e.type) {
+      case 'parcel':
+        this.effects.burst(p.x, y, p.z + 0.6, 4, 0xffd23f, 4, 0.22, 0.35);
+        break;
+      case 'powerup':
+        this.effects.burst(p.x, y, p.z + 0.6, 14, PICKUP_COLORS[e.kind], 6, 0.35, 0.6);
+        this.flash = 0.25;
+        break;
+      case 'shield':
+        this.effects.burst(p.x, y, p.z + 1, 18, 0x3ee0ff, 8, 0.4, 0.6);
+        this.shake = 0.35;
+        break;
+      case 'land':
+        this.effects.burst(p.x, p.y + 0.1, p.z, 3, 0xc9a7b8, 2.5, 0.25, 0.3);
+        break;
+      case 'nearMiss':
+        this.effects.burst(p.x, y, p.z + 0.5, 6, 0xfff6e8, 5, 0.2, 0.3);
+        break;
+      case 'hit':
+        this.shake = 0.6;
+        this.flash = 0.7;
+        this.effects.burst(p.x, y, p.z + 0.8, 16, 0xffd23f, 7, 0.35, 0.6);
+        break;
+      case 'state':
+        if (e.state === 'playing' && game.runTime === 0) {
+          this.effects.clear();
+          this.deadT = 0;
+        }
+        break;
+    }
   }
 
   render(game: Game, alpha: number, frameDt: number): void {
     const p = game.player;
-    const moving = game.state === 'playing' || game.state === 'dying';
+    const playing = game.state === 'playing';
+    this.time += frameDt;
     // Interpolate forward by the leftover fraction of a sim step.
-    const origin = p.z + (moving && game.state === 'playing' ? game.speed * SIM_DT * alpha : 0);
+    const origin = p.z + (playing ? game.speed * SIM_DT * alpha : 0);
+    this.origin = origin;
+    const { m, q, v, s, c } = this;
 
     // Obstacles
-    const counts: Record<ObstacleKind, number> = scratchCounts;
-    counts.aircon = counts.pipe = counts.sign = counts.tank = 0;
+    for (const k of KINDS) this.obstacles[k].count = 0;
     for (const o of game.track.obstacles) {
       if (!o.active) continue;
-      const mesh = this.obstacleMeshes[o.kind];
-      const i = counts[o.kind];
-      if (i >= MAX_PER_KIND) continue;
+      const inst = this.obstacles[o.kind];
+      if (inst.count >= MAX_PER_KIND) continue;
       const b = o.box;
-      this.v.set(b.x, b.y, -(b.z - origin));
-      this.s.set(b.hx * 2, b.hy * 2, b.hz * 2);
-      this.q.identity();
-      mesh.setMatrixAt(i, this.m.compose(this.v, this.q, this.s));
-      counts[o.kind] = i + 1;
+      v.set(b.x, b.y, -(b.z - origin));
+      s.set(b.hx * 2, b.hy * 2, b.hz * 2);
+      q.identity();
+      inst.setMatrixAt(inst.count++, m.compose(v, q, s));
     }
-    for (const k of KINDS) {
-      const mesh = this.obstacleMeshes[k];
-      mesh.count = counts[k];
-      mesh.instanceMatrix.needsUpdate = true;
-    }
+    for (const k of KINDS) this.obstacles[k].commit(this.obstacles[k].count);
 
-    // Roofs: each ground segment is the top of a building.
+    // Roofs: each ground segment is the top of a building; ramps get a sloped slab.
     let r = 0;
     let rp = 0;
     for (const g of game.track.ground) {
       if (!g.active || r >= MAX_ROOFS) continue;
       const len = g.z1 - g.z0;
       const top = Math.min(g.h0, g.h1);
-      this.v.set(0, top - BUILDING_DEPTH * 0.5, -((g.z0 + g.z1) * 0.5 - origin));
-      this.s.set(ROOF_WIDTH, BUILDING_DEPTH, len);
-      this.q.identity();
-      this.roofs.setMatrixAt(r++, this.m.compose(this.v, this.q, this.s));
+      v.set(0, top - BUILDING_DEPTH * 0.5, -((g.z0 + g.z1) * 0.5 - origin));
+      s.set(ROOF_WIDTH, BUILDING_DEPTH, len);
+      q.identity();
+      this.roofs.setMatrixAt(r, m.compose(v, q, s));
+      this.roofs.setColorAt(r++, c.set(PALETTE.roof));
       if (g.h0 !== g.h1) {
-        // Ramp: a tilted slab whose top surface follows the slope.
         const dh = g.h1 - g.h0;
         const slen = Math.sqrt(len * len + dh * dh);
-        const angle = Math.atan2(dh, len);
-        this.q.setFromAxisAngle(this.axisX, angle);
-        this.v.set(0, (g.h0 + g.h1) * 0.5 - 0.25, -((g.z0 + g.z1) * 0.5 - origin));
-        this.s.set(ROOF_WIDTH - 0.6, 0.5, slen);
-        this.ramps.setMatrixAt(rp++, this.m.compose(this.v, this.q, this.s));
+        q.setFromAxisAngle(this.axisX, Math.atan2(dh, len));
+        v.set(0, (g.h0 + g.h1) * 0.5 - 0.25, -((g.z0 + g.z1) * 0.5 - origin));
+        s.set(ROOF_WIDTH - 1, 0.5, slen);
+        this.ramps.setMatrixAt(rp++, m.compose(v, q, s));
+        // Support wall under the high end so the ramp doesn't float.
+        q.identity();
+        v.set(0, g.h0 + (g.h1 - g.h0) / 2 - 0.5, -(g.z1 - 0.6 - origin));
+        s.set(ROOF_WIDTH - 1.2, Math.abs(dh), 1);
+        this.ramps.setMatrixAt(rp++, m.compose(v, q, s));
       }
     }
-    this.roofs.count = r;
-    this.roofs.instanceMatrix.needsUpdate = true;
-    this.ramps.count = rp;
-    this.ramps.instanceMatrix.needsUpdate = true;
-
-    // Billboards for wall-runs.
-    let w = 0;
-    for (const wall of game.track.walls) {
-      if (!wall.active) continue;
-      const sign = wall.side === 0 ? -1 : 1;
-      const x = sign * (Math.abs(LANE_X[wall.side] as number) + WALLRUN_X_OFFSET + 0.65);
-      this.v.set(x, wall.h + 2.2, -((wall.z0 + wall.z1) * 0.5 - origin));
-      this.s.set(0.3, 4.6, wall.z1 - wall.z0 + 2);
-      this.q.identity();
-      this.walls.setMatrixAt(w++, this.m.compose(this.v, this.q, this.s));
-    }
-    this.walls.count = w;
-    this.walls.instanceMatrix.needsUpdate = true;
+    this.roofs.commit(r);
+    this.ramps.commit(rp);
 
     // Parcels and pickups (spinning).
     this.spin += frameDt * 3;
-    this.q.setFromAxisAngle(this.axisY, this.spin);
-    this.s.set(0.5, 0.5, 0.5);
+    q.setFromAxisAngle(this.axisY, this.spin);
+    s.set(0.55, 0.55, 0.55);
     let n = 0;
-    for (const c of game.track.parcels) {
-      if (!c.active || n >= MAX_PARCELS) continue;
-      this.v.set(c.x, c.y, -(c.z - origin));
-      this.parcels.setMatrixAt(n++, this.m.compose(this.v, this.q, this.s));
+    for (const k of game.track.parcels) {
+      if (!k.active || n >= MAX_PARCELS) continue;
+      v.set(k.x, k.y, -(k.z - origin));
+      this.parcels.setMatrixAt(n++, m.compose(v, q, s));
     }
-    this.parcels.count = n;
-    this.parcels.instanceMatrix.needsUpdate = true;
-    this.s.set(1, 1, 1);
+    this.parcels.commit(n);
+    s.set(1, 1, 1);
     n = 0;
     for (const k of game.track.pickups) {
       if (!k.active || n >= MAX_PICKUPS) continue;
-      this.v.set(k.x, k.y + Math.sin(this.spin * 1.3) * 0.15, -(k.z - origin));
-      this.pickups.setMatrixAt(n, this.m.compose(this.v, this.q, this.s));
-      this.pickups.setColorAt(n++, this.color.set(PICKUP_COLORS[k.kind]));
+      v.set(k.x, k.y + Math.sin(this.spin * 1.3) * 0.15, -(k.z - origin));
+      this.pickups.setMatrixAt(n, m.compose(v, q, s));
+      this.pickups.setColorAt(n++, c.set(PICKUP_COLORS[k.kind]));
     }
-    this.pickups.count = n;
-    this.pickups.instanceMatrix.needsUpdate = true;
-    if (this.pickups.instanceColor) this.pickups.instanceColor.needsUpdate = true;
+    this.pickups.commit(n);
+
+    this.scenery.update(game.track, origin, this.quality);
+    this.effects.update(frameDt * (game.state === 'dying' ? 0.4 : 1), origin);
 
     // Player
-    const h = p.height;
     this.player.position.set(p.x, p.y, 0);
-    this.body.scale.set(1, p.sliding ? 0.45 : 1, 1);
-    this.body.position.set(0, p.sliding ? 0.3 : 0.6 + 0.0, 0);
-    this.head.position.set(0, p.sliding ? 0.65 : h - 0.3, p.sliding ? -0.3 : 0);
-    this.player.rotation.z = p.wallrun ? -p.lean * 0.6 : -p.lean * 0.25;
-    this.player.rotation.x = p.sliding ? -0.5 : 0;
+    if (game.state === 'dying' || game.state === 'gameover') this.deadT = Math.min(1, this.deadT + frameDt * 2.5);
+    else if (playing) this.deadT = 0;
+    if (playing) this.runPhase += frameDt * (6 + game.speed * 0.42);
+    this.courier.pose({
+      phase: this.runPhase,
+      sliding: p.sliding,
+      airborne: !p.grounded,
+      wallrun: p.wallrun,
+      drone: p.drone,
+      dead: this.deadT,
+    });
+    this.player.rotation.set(0, 0, p.wallrun ? -p.lean * 0.7 : -p.lean * 0.22);
     this.shieldBubble.visible = game.power.shield || (game.grace > 0 && Math.floor(game.grace * 12) % 2 === 0);
-    this.shieldBubble.position.set(0, 0.9, 0);
-    this.rotor.visible = p.drone;
-    this.rotor.position.set(0, 2.3, 0);
-    this.rotor.rotation.y = this.spin * 8;
+    this.drone.visible = p.drone;
+    for (const rot of this.rotors) rot.rotation.y = this.time * 40;
 
-    // Camera: follow behind with a slight tilt into lane changes.
+    this.updateCamera(game, frameDt);
+    this.sky.update(this.camera, game.distance, this.camera.position.x);
+
+    const speed01 = Math.max(0, Math.min(1, (game.speed - 17) / (SPEED_MAX - 17))) + (p.drone ? 0.6 : 0);
+    this.flash = Math.max(0, this.flash - frameDt * 2.5);
+    this.post.render(this.scene, this.camera, playing ? Math.min(1, speed01) : 0, this.time, this.flash);
+  }
+
+  private updateCamera(game: Game, frameDt: number): void {
+    const p = game.player;
+    const cam = this.camera;
     const k = 1 - Math.exp(-frameDt * 10);
-    this.camTilt += (p.lean * 0.06 - this.camTilt) * k;
+    this.camTilt += ((p.wallrun ? p.lean * 0.12 : p.lean * 0.06) - this.camTilt) * k;
     const camX = p.x * 0.55;
-    this.camera.position.x += (camX - this.camera.position.x) * k;
-    const base = p.drone ? p.y - 2 : p.lastRoof;
+    cam.position.x += (camX - cam.position.x) * k;
+    const base = p.drone ? p.y - 3.2 : p.wallrun ? p.wallH : p.lastRoof;
     const targetY = base + 4.8 + Math.max(0, p.y - base) * 0.35;
-    this.camera.position.y += (targetY - this.camera.position.y) * (1 - Math.exp(-frameDt * 6));
-    this.camera.position.z = 7.5;
-    this.camera.lookAt(p.x * 0.4, this.camera.position.y - 3.2, -12);
-    this.camera.rotateZ(this.camTilt);
+    cam.position.y += (targetY - cam.position.y) * (1 - Math.exp(-frameDt * 6));
+    cam.position.z = 7.5;
+    // Widen the FOV with speed for a sense of velocity; portrait needs a wider base FOV.
+    const portrait = cam.aspect < 0.75;
+    const fov = (portrait ? 68 : 58) + Math.max(0, game.speed - 11) * 0.35 + (p.drone ? 4 : 0);
+    if (Math.abs(cam.fov - fov) > 0.05) {
+      cam.fov += (fov - cam.fov) * k;
+      cam.updateProjectionMatrix();
+    }
+    cam.lookAt(p.x * 0.4, cam.position.y - 3.2, -12);
+    cam.rotateZ(this.camTilt);
+    if (this.shake > 0) {
+      this.shake = Math.max(0, this.shake - frameDt);
+      const a = this.shake * 0.35;
+      cam.position.x += (Math.random() - 0.5) * a;
+      cam.position.y += (Math.random() - 0.5) * a;
+    }
+  }
 
-    this.renderer.render(this.scene, this.camera);
+  get worldOrigin(): number {
+    return this.origin;
   }
 }
-
-const KINDS: readonly ObstacleKind[] = ['aircon', 'pipe', 'sign', 'tank'];
-const scratchCounts: Record<ObstacleKind, number> = { aircon: 0, pipe: 0, sign: 0, tank: 0 };

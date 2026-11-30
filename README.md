@@ -3,8 +3,8 @@
 An original 3D endless runner: a courier parkouring across city rooftops at dusk.
 Built with Vite + TypeScript + Three.js, shipped as an offline-capable PWA on GitHub Pages.
 
-> Status: **Milestone 2 – content** (all rooftop chunk types, difficulty tiers, parcels,
-> power-ups, scoring). Art, audio, meta-progression and PWA polish come in later milestones.
+> Status: **Milestone 3 – look and feel** (toon shading, outlines, halftone, dusk sky,
+> effects, synthesised audio). Meta-progression and PWA polish come in later milestones.
 
 ## Gameplay
 
@@ -37,6 +37,20 @@ npm run preview    # serve the production build
    deploys. It can also be started by hand from the Actions tab (*Run workflow*).
 3. The game is served at `https://<user>.github.io/<repo>/`. The workflow passes the real
    repository name as the Vite `base`, so the path casing always matches.
+
+## Art and audio
+
+Everything is generated in code – there are no image or sound files.
+
+- Toon (cel) shading with a 3-band light ramp, inverted-hull black outlines, and a
+  screen-space halftone pass with speed lines (high quality setting).
+- Dusk gradient sky, low sun, two parallax skyline layers drawn into canvas textures,
+  neighbouring buildings with procedurally lit windows, antennas, string lights and
+  billboards for invented brands.
+- Comic text bursts ("NICE!", "WHOOSH!", "WHAM!") are HTML/CSS overlays using the
+  open-licence Bangers font (SIL OFL, bundled via `@fontsource/bangers`).
+- Web Audio synth: a looping beat whose tempo follows the run speed, plus jump, slide,
+  parcel, power-up, near-miss, hit and UI click sounds. Audio unlocks on the first tap.
 
 ## Controls
 
