@@ -166,9 +166,11 @@ export class Courier {
     collar.position.y = 0.56;
     this.spine.add(collar);
 
-    this.bag = part(new RoundedBoxGeometry(0.46, 0.44, 0.26, 3, 0.07), look.bag);
+    // The bag hangs from the shoulders with its top kept below the shoulder line, so its
+    // corners never poke up beside the head when seen from the front.
+    this.bag = part(new RoundedBoxGeometry(0.42, 0.4, 0.24, 3, 0.07), look.bag);
     this.bag.geometry.translate(0, -0.2, 0);
-    this.bag.position.set(0, 0.56, 0.25);
+    this.bag.position.set(0, 0.45, 0.24);
     this.spine.add(this.bag);
     const strap = part(new THREE.TorusGeometry(0.27, 0.025, 5, 20), look.bag, false);
     strap.rotation.set(0, Math.PI / 2, 0.55);
@@ -195,7 +197,9 @@ export class Courier {
       [this.armL, this.elbowL, -1],
       [this.armR, this.elbowR, 1],
     ] as const) {
-      arm.position.set(side * 0.31, 0.48, 0);
+      // Shoulder joints sit just under the shoulder line so the tops of the upper arms
+      // blend into the torso instead of poking up beside the neck.
+      arm.position.set(side * 0.29, 0.4, 0);
       arm.add(limb(0.075, 0.2, look.jacket, 0.065));
       elbow.position.y = -0.3;
       elbow.add(limb(0.06, 0.18, look.jacket, 0.055));
@@ -232,54 +236,59 @@ export class Courier {
     });
   }
 
+  /**
+   * Headwear is built from closed shapes (flattened spheres, full cylinders): an open
+   * shell would let the black outline hull show through its open side as a dark blob.
+   */
   private addHat(look: CourierLook): void {
     const h = this.head;
+    const blob = (r: number, color: number, sx: number, sy: number, sz: number, y: number, z = 0): THREE.Mesh => {
+      const m = part(new THREE.SphereGeometry(r, 16, 12), color);
+      m.scale.set(sx, sy, sz);
+      m.position.set(0, y, z);
+      return m;
+    };
     switch (look.hat) {
       case 'cap': {
-        const crown = part(new THREE.SphereGeometry(0.215, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), look.cap);
-        crown.position.y = 0.25;
-        const brim = part(new THREE.CylinderGeometry(0.17, 0.17, 0.03, 16, 1, false, Math.PI / 2, Math.PI), look.cap);
-        brim.position.set(0, 0.26, -0.12);
-        brim.scale.set(1, 1, 1.1);
+        const crown = blob(0.215, look.cap, 1.02, 0.62, 1.02, 0.32);
+        const brimGeo = new THREE.CylinderGeometry(0.15, 0.15, 0.035, 16);
+        const brim = part(brimGeo, look.cap);
+        brim.scale.set(1, 1, 1.25);
+        brim.position.set(0, 0.3, -0.15);
         h.add(crown, brim);
         break;
       }
       case 'beanie': {
-        const b = part(new THREE.SphereGeometry(0.22, 16, 10, 0, Math.PI * 2, 0, Math.PI / 1.8), look.cap);
-        b.position.y = 0.24;
-        b.scale.set(1, 1.15, 1);
+        const b = blob(0.22, look.cap, 1.03, 0.82, 1.03, 0.32);
         const pom = part(new THREE.IcosahedronGeometry(0.07, 1), look.cap);
-        pom.position.y = 0.5;
+        pom.position.y = 0.52;
         h.add(b, pom);
         break;
       }
       case 'helmet': {
-        const shell = part(new THREE.SphereGeometry(0.24, 16, 10, 0, Math.PI * 2, 0, Math.PI / 1.9), look.cap);
-        shell.position.y = 0.23;
+        const shell = blob(0.245, look.cap, 1, 0.78, 1.05, 0.3);
         const stripe = part(new THREE.TorusGeometry(0.2, 0.025, 5, 20, Math.PI), 0xffffff, false);
         stripe.rotation.y = Math.PI / 2;
-        stripe.position.y = 0.25;
+        stripe.position.y = 0.33;
         h.add(shell, stripe);
         break;
       }
       case 'headphones': {
-        const hair = part(new THREE.SphereGeometry(0.21, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2.2), 0x2c1b10);
-        hair.position.y = 0.25;
-        const band = part(new THREE.TorusGeometry(0.22, 0.03, 6, 16, Math.PI), look.cap);
-        band.position.y = 0.22;
+        const hair = blob(0.212, 0x2c1b10, 1.02, 0.62, 1.04, 0.31, 0.01);
+        const band = part(new THREE.TorusGeometry(0.22, 0.03, 6, 16, Math.PI), look.cap, false);
+        band.position.y = 0.24;
         const cupGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.07, 12);
         cupGeo.rotateZ(Math.PI / 2);
         const l = part(cupGeo, look.cap);
-        l.position.set(-0.21, 0.2, 0);
+        l.position.set(-0.21, 0.22, 0);
         const r = part(cupGeo, look.cap);
-        r.position.set(0.21, 0.2, 0);
+        r.position.set(0.21, 0.22, 0);
         h.add(hair, band, l, r);
         break;
       }
       case 'hood': {
-        const hood = part(new THREE.SphereGeometry(0.25, 16, 10, 0, Math.PI * 2, 0, Math.PI / 1.55), look.cap);
-        hood.position.set(0, 0.22, 0.03);
-        hood.rotation.x = -0.35;
+        // A closed hood sitting slightly behind the head so the face pokes out the front.
+        const hood = blob(0.25, look.cap, 1.02, 1.02, 1.02, 0.24, 0.1);
         h.add(hood);
         break;
       }
