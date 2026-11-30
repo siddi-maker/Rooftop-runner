@@ -37,8 +37,8 @@ export const ABILITIES: Record<AbilityId, AbilityDef> = {
   superMagnet: {
     id: 'superMagnet',
     name: 'Super Magnet',
-    text: `After 750 parcels: tap for a ${SUPER_MAGNET_TIME}s magnet.`,
-    charge: { stat: 'parcels', target: 750 },
+    text: `After 400 parcels: tap for a ${SUPER_MAGNET_TIME}s magnet.`,
+    charge: { stat: 'parcels', target: 400 },
   },
   spareShield: {
     id: 'spareShield',

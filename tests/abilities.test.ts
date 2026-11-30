@@ -37,8 +37,8 @@ describe('courier abilities', () => {
     a.reset(ABILITIES.superMagnet);
     const st = { distance: 5000, parcels: 300, nearMisses: 50 };
     expect(a.update(st)).toBe(false);
-    expect(a.progress(st)).toBeCloseTo(300 / 750);
-    st.parcels = 750;
+    expect(a.progress(st)).toBeCloseTo(300 / 400);
+    st.parcels = 400;
     expect(a.update(st)).toBe(true);
     expect(a.update(st)).toBe(false); // only reports once
     expect(a.ready).toBe(true);
@@ -66,12 +66,12 @@ describe('courier abilities', () => {
     expect(g.useAbility()).toBe(false); // once per run
   });
 
-  it('Pixel: after 750 parcels, a tap gives a 30s magnet', () => {
+  it('Pixel: after 400 parcels, a tap gives a 30s magnet', () => {
     const g = game('pixel');
-    g.parcels = 749;
+    g.parcels = 399;
     g.step(SIM_DT);
     expect(g.ability.ready).toBe(false);
-    g.parcels = 750;
+    g.parcels = 400;
     g.step(SIM_DT);
     expect(g.ability.ready).toBe(true);
     expect(g.useAbility()).toBe(true);
