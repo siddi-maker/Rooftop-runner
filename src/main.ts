@@ -46,3 +46,5 @@ const loop = new FixedLoop(
   },
 );
 loop.start();
+
+if (import.meta.env.DEV) (window as unknown as { game: Game }).game = game;

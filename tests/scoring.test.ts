@@ -6,7 +6,7 @@ import { FixedLoop } from '../src/game/loop';
 
 describe('score', () => {
   it('adds distance points, parcels and combo bonus', () => {
-    expect(totalScore({ distance: 100, distancePoints: 100.7, parcels: 3, comboBonus: 50 })).toBe(100 + 3 * PARCEL_POINTS + 50);
+    expect(totalScore({ distancePoints: 100.7, parcels: 3, comboBonus: 50 })).toBe(100 + 3 * PARCEL_POINTS + 50);
   });
 });
 

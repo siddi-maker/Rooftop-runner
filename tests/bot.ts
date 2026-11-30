@@ -5,7 +5,7 @@ import type { Game } from '../src/game/game';
  * A simple autopilot that plays using only what is visible on the track. Used to prove,
  * with the real physics, that generated chunks can be survived.
  */
-export function botThink(game: Game): void {
+export function botThink(game: Game, opts: { jumpGaps?: boolean } = {}): void {
   const p = game.player;
   const v = game.speed;
   const obs = game.track.obstacles;
@@ -59,7 +59,7 @@ export function botThink(game: Game): void {
   }
 
   // Gaps: jump just before the edge.
-  if (p.grounded) {
+  if (p.grounded && opts.jumpGaps !== false) {
     const ahead = p.z + v * 0.04;
     if (Number.isNaN(game.track.groundHeight(ahead))) p.input('up');
   }

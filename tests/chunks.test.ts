@@ -3,6 +3,7 @@ import {
   ALL_LANES,
   ChunkBuilder,
   ChunkGenerator,
+  groundIsSound,
   MAX_GAP_TIME,
   MIN_ROW_TIME,
   type Row,
@@ -49,6 +50,33 @@ describe('passability validator', () => {
     expect(passThrough(b, 12, ALL_LANES, 100)).toBe(0b010);
   });
 
+  it('a wall-run deposits the player in the billboard lane', () => {
+    const b = new ChunkBuilder().reset('t', 0);
+    b.space(10).wallrun(12 * 1.2, 2).finish();
+    expect(passThrough(b, 12, 0b001, 100)).toBe(0b100);
+  });
+
+  it('rejects wall-runs that are too short or too long', () => {
+    const b = new ChunkBuilder().reset('t', 0);
+    b.space(10).wallrun(12 * 0.3, 0).finish();
+    expect(passThrough(b, 12, ALL_LANES, 100)).toBe(0);
+    b.reset('t', 0).space(10).wallrun(12 * 3, 0).finish();
+    expect(passThrough(b, 12, ALL_LANES, 100)).toBe(0);
+  });
+
+  it('ground checks reject step-ups, steep ramps and rows on ramps', () => {
+    const b = new ChunkBuilder().reset('t', 0);
+    b.space(5).ramp(10, 2).space(5).finish();
+    expect(groundIsSound(b, 0)).toBe(true);
+    b.reset('t', 2).space(5).finish();
+    expect(groundIsSound(b, 0)).toBe(false); // a roof higher than where we are, with no ramp
+    b.reset('t', 0).space(5).ramp(2, 2).space(5).finish();
+    expect(groundIsSound(b, 0)).toBe(false);
+    b.reset('t', 3).space(5).drop(2).space(5).finish();
+    expect(groundIsSound(b, 3)).toBe(true);
+    expect(b.endHeight).toBe(1);
+  });
+
   it('lane delta grows with available time', () => {
     expect(maxLaneDelta(0.1)).toBe(0);
     expect(maxLaneDelta(0.5)).toBe(1);
@@ -67,6 +95,7 @@ describe('chunk generator', () => {
       const gen = new ChunkGenerator(new Rng(seed));
       let mask = ALL_LANES;
       let trail = 1000;
+      let height = 0;
       let z = 0;
       for (let i = 0; i < 150; i++) {
         const speed = speedAt(z);
@@ -77,8 +106,10 @@ describe('chunk generator', () => {
         for (let r = 0; r < c.rowCount; r++) {
           const row = c.rows[r] as Row;
           expect(row.lanes.some((l) => l !== 'block')).toBe(true);
-          if (row.gap) expect(row.depth).toBeLessThanOrEqual(speed * MAX_GAP_TIME + 1e-6);
+          if (row.kind === 'gap') expect(row.depth).toBeLessThanOrEqual(speed * MAX_GAP_TIME + 1e-6);
         }
+        expect(groundIsSound(c, height), `seed ${seed} chunk ${i} (${c.name}) ground`).toBe(true);
+        height = c.endHeight;
         mask = out;
         trail = trailingSpace(c, trail);
         z += c.length;
@@ -92,7 +123,10 @@ describe('chunk generator', () => {
       const gen = new ChunkGenerator(new Rng(tier.index + 99));
       for (let i = 0; i < 200; i++) seen.add(gen.next(speedAt(tier.from), tier).name);
     }
-    for (const n of ['flat', 'gap', 'aircons', 'signs', 'tanks', 'zigzag', 'mixed', 'gapThenRow']) {
+    for (const n of [
+      'flat', 'gap', 'aircons', 'signs', 'tanks', 'zigzag', 'mixed', 'gapThenRow',
+      'funnel', 'rampUp', 'dropDown', 'gapDrop', 'wallrun',
+    ]) {
       expect(seen.has(n), n).toBe(true);
     }
   });
@@ -102,6 +136,7 @@ describe('autopilot survives the real simulation', () => {
   it('runs 5km on 24 seeds without dying', () => {
     for (let seed = 1; seed <= 24; seed++) {
       const game = new Game();
+      game.track.pickupsAllowed = false;
       game.start(seed);
       let steps = 0;
       while (game.state === 'playing' && game.distance < 5000 && steps < 120 * 60 * 8) {

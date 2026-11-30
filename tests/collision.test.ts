@@ -4,7 +4,7 @@ import { Player } from '../src/game/player';
 import { OBSTACLE_SHAPES } from '../src/game/obstacles';
 import { JUMP_AIRTIME, LANE_CHANGE_TIME, LANE_X, PLAYER_SLIDE_HEIGHT, SIM_DT, SLIDE_TIME } from '../src/game/constants';
 
-const flat = { groundHeight: () => 0 };
+const flat = { groundHeight: () => 0, wallAt: () => null };
 
 describe('AABB', () => {
   it('detects overlap and separation', () => {
@@ -112,7 +112,7 @@ describe('player movement', () => {
   it('falls into a gap when not jumping', () => {
     const p = new Player();
     p.reset();
-    const gap = { groundHeight: (z: number) => (z > 5 && z < 10 ? Number.NaN : 0) };
+    const gap = { groundHeight: (z: number) => (z > 5 && z < 10 ? Number.NaN : 0), wallAt: () => null };
     let fell = false;
     for (let i = 0; i < 240 && !fell; i++) {
       p.step(SIM_DT, 10, gap);

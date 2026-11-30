@@ -3,8 +3,22 @@
 An original 3D endless runner: a courier parkouring across city rooftops at dusk.
 Built with Vite + TypeScript + Three.js, shipped as an offline-capable PWA on GitHub Pages.
 
-> Status: **Milestone 1 – greybox** (lanes, controls, jump/slide, basic chunks, collisions,
-> game over, restart). Art, audio, meta-progression and PWA polish come in later milestones.
+> Status: **Milestone 2 – content** (all rooftop chunk types, difficulty tiers, parcels,
+> power-ups, scoring). Art, audio, meta-progression and PWA polish come in later milestones.
+
+## Gameplay
+
+- **Rooftops** are assembled from procedural chunks: flat roofs, gaps to jump, aircon units
+  (jump), low pipes and hanging signs (slide), water tanks (change lane), ramps up to higher
+  roofs, drops to lower ones, and billboard wall-runs (the courier auto-runs along the
+  billboard and lands in that lane). Every chunk is checked for fairness before it is placed,
+  and harder combinations unlock with distance.
+- **Parcels** line the lanes and arc over jumps. **Power-ups**: Magnet (pulls parcels in),
+  Shield (absorbs one hit or rescues one fall), Drone Boost (flies above the rooftops
+  collecting a sky trail of parcels), 2x Multiplier.
+- **Score** = distance × multiplier + 10 per parcel + near-miss combo bonus. A near miss is
+  getting out of an obstacle's way less than 0.2s before impact; chained near misses build a
+  combo worth 25 × combo × multiplier each.
 
 ## Develop
 
