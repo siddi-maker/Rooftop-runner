@@ -1,13 +1,30 @@
 import type { Meta } from '../meta/meta';
 import { downloadSave, pickSaveFile } from '../meta/storage';
+import type { CheckResult } from '../pwa';
 import { button, el, toast, toggle } from './dom';
+
+export interface UpdateHooks {
+  version: string;
+  checkUpdates(): Promise<CheckResult>;
+}
+
+const CHECK_MESSAGES: Record<CheckResult, string> = {
+  latest: "You're on the latest version",
+  found: 'Update found – installing…',
+  offline: "You're offline – try again later",
+  unsupported: 'Updates are not available in this mode',
+};
 
 /** Sound, music, haptics, graphics, handedness, and save export/import. */
 export class SettingsScreen {
   readonly root = el('div', 'screen dim panel-screen');
   private body = el('div', 'panel-body');
 
-  constructor(private meta: Meta, back: () => void) {
+  constructor(
+    private meta: Meta,
+    back: () => void,
+    private updates: UpdateHooks,
+  ) {
     const head = el('div', 'panel-head');
     head.append(el('h2', '', 'Settings'));
     this.body.setAttribute('data-scroll', '');
@@ -30,6 +47,20 @@ export class SettingsScreen {
       toggle('Haptics', s.haptics, (v) => set('haptics', v)),
       toggle('High quality graphics', s.quality === 'high', (v) => set('quality', v ? 'high' : 'low')),
       toggle('Left-handed layout', s.leftHanded, (v) => set('leftHanded', v)),
+      el('h3', '', 'Updates'),
+      toggle('Auto-update', s.autoUpdate, (v) => set('autoUpdate', v)),
+      el(
+        'div',
+        'hint',
+        'New versions download in the background and install by themselves when you are on the menu – never during a run.',
+      ),
+      button(`Check for updates`, 'small secondary', () => {
+        this.updates
+          .checkUpdates()
+          .then((r) => toast(this.root, CHECK_MESSAGES[r], 2600))
+          .catch(() => toast(this.root, CHECK_MESSAGES.offline));
+      }),
+      el('div', 'hint small-print', `Version ${this.updates.version}`),
       el('h3', '', 'Your save'),
       el(
         'div',

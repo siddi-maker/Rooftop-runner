@@ -6,6 +6,9 @@ import { billboardTexture, BRANDS, obstacleGeometry } from './props';
 import { ToonInstanced, buildingMaterial, outlineMaterial, outlineGeometry, toonMaterial } from './toon';
 
 export const ROOF_WIDTH = 9.4;
+/** Billboard centre distance from the track centre, and its running face (|x|). */
+export const BILLBOARD_X = Math.abs(LANE_X[2] as number) + WALLRUN_X_OFFSET + 0.55;
+export const BILLBOARD_FACE_X = BILLBOARD_X - 0.1 - 0.125;
 const SLICE = 18;
 const BEHIND = 30;
 const AHEAD = 230;
@@ -239,7 +242,7 @@ export class Scenery {
       const sd = w.side === 0 ? -1 : 1;
       const len = w.z1 - w.z0 + 4;
       g.visible = true;
-      g.position.set(sd * (Math.abs(LANE_X[w.side] as number) + WALLRUN_X_OFFSET + 0.55), w.h + 2.2, -((w.z0 + w.z1) / 2 - origin));
+      g.position.set(sd * BILLBOARD_X, w.h + 2.2, -((w.z0 + w.z1) / 2 - origin));
       const board = g.getObjectByName('board') as THREE.Mesh;
       board.scale.set(1, 4.2, len);
       board.position.x = -sd * 0.1;

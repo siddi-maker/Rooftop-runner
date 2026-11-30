@@ -391,17 +391,14 @@ export class Courier {
       t.elbowL = 1.35 + Math.max(0, -s) * 0.3;
       t.elbowR = 1.35 + Math.max(0, s) * 0.3;
       if (p.wallrun) {
-        // Lean into the billboard with the wall-side hand trailing along it.
-        t.spineRoll = p.wallSide * 0.25;
-        if (p.wallSide < 0) {
-          t.armLZ = -1.3;
-          t.armLX = 0.3;
-          t.elbowL = 0.2;
-        } else {
-          t.armRZ = 1.3;
-          t.armRX = 0.3;
-          t.elbowR = 0.2;
-        }
+        // Running along the billboard face: the whole body is turned sideways by the
+        // renderer, so just push a longer, punchier stride with arms pumping wide.
+        t.legLX = s * 1.15;
+        t.legRX = -s * 1.15;
+        t.hipsX = -0.2;
+        t.armLZ = -0.35;
+        t.armRZ = 0.35;
+        t.headX = 0.05;
       }
       rate = 30;
     } else {

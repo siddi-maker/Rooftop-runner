@@ -7,7 +7,7 @@ import { Courier, type CourierLook, DEFAULT_LOOK } from './courier';
 import { Effects } from './effects';
 import { PostFX } from './post';
 import { OBSTACLE_COLORS, obstacleGeometry, parcelGeometry } from './props';
-import { ROOF_WIDTH, Scenery } from './scenery';
+import { BILLBOARD_FACE_X, ROOF_WIDTH, Scenery } from './scenery';
 import { Sky } from './sky';
 import { type Theme, THEMES } from './themes';
 import { Weather } from './weather';
@@ -66,6 +66,9 @@ export class Renderer {
   private flash = 0;
   private runPhase = 0;
   private bodyYaw = 0;
+  /** 0..1 blend into the sideways wall-run pose. */
+  private wallBlend = 0;
+  private wallSign = 1;
   private bob = 0;
   private deadT = 0;
   private quality: Quality = 'high';
@@ -367,7 +370,18 @@ export class Renderer {
     });
     // Bank into lane changes and turn the body toward where it's heading.
     this.bodyYaw += (-p.lean * 0.45 - this.bodyYaw) * (1 - Math.exp(-frameDt * 14));
-    this.player.rotation.set(0, this.bodyYaw, p.wallrun ? -p.lean * 0.45 : -p.lean * 0.2);
+    // Wall-run: turn the courier 90° so their feet run along the billboard face and their
+    // body sticks out horizontally over the gap, then blend back when they hop off.
+    if (p.wallrun) this.wallSign = p.wallSide === 0 ? -1 : 1;
+    this.wallBlend += ((p.wallrun ? 1 : 0) - this.wallBlend) * (1 - Math.exp(-frameDt * (p.wallrun ? 16 : 10)));
+    const wb = this.wallBlend;
+    const roll = wb * this.wallSign * (Math.PI / 2) + (1 - wb) * -p.lean * 0.2;
+    this.player.rotation.set(0, this.bodyYaw * (1 - wb), roll);
+    if (wb > 0.001) {
+      const feetX = this.wallSign * BILLBOARD_FACE_X;
+      const feetY = p.wallH + 1.75 + (p.wallrun ? p.y - (p.wallH + 1.3) : 0) * 0.6;
+      this.player.position.set(p.x + (feetX - p.x) * wb, p.y + (feetY - p.y) * wb, 0);
+    }
     this.shieldBubble.visible = game.power.shield || (game.grace > 0 && Math.floor(game.grace * 12) % 2 === 0);
     this.drone.visible = p.drone;
     for (const rot of this.rotors) rot.rotation.y = this.time * 40;
@@ -395,7 +409,7 @@ export class Renderer {
       return;
     }
     const k = 1 - Math.exp(-frameDt * 10);
-    this.camTilt += ((p.wallrun ? p.lean * 0.12 : p.lean * 0.06) - this.camTilt) * k;
+    this.camTilt += ((p.wallrun ? p.lean * 0.16 : p.lean * 0.06) - this.camTilt) * k;
     const camX = p.x * 0.55;
     cam.position.x += (camX - cam.position.x) * k;
     const base = p.drone ? p.y - 3.2 : p.wallrun ? p.wallH : p.lastRoof;

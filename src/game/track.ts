@@ -211,11 +211,12 @@ export class Track {
         }
         if (r.kind === 'wallrun') {
           const side = r.side;
-          const wx = (LANE_X[side] as number) + (side === 0 ? -0.95 : 0.95);
+          // Along the courier's body as they run sideways on the billboard.
+          const wx = (LANE_X[side] as number) + (side === 0 ? -0.35 : 0.35);
           const roof = this.groundHeight(z + r.z - 0.5);
           for (let t = 2; t < r.depth - 1; t += PARCEL_SPACING) {
             const k = t / r.depth;
-            this.addParcel(wx, (Number.isNaN(roof) ? 0 : roof) + 1.4 + Math.sin(k * Math.PI) * 0.5, z + r.z + t);
+            this.addParcel(wx, (Number.isNaN(roof) ? 0 : roof) + 1.8 + Math.sin(k * Math.PI) * 0.3, z + r.z + t);
           }
           s = r.z + r.depth + PARCEL_SPACING;
           continue;

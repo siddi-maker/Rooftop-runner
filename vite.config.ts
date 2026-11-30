@@ -1,5 +1,21 @@
+import { execSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig } from 'vitest/config';
+
+// "1.2.0 (abc1234)" – shown in Settings so you can tell which deployment you're on.
+function appVersion(): string {
+  const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
+  let sha = process.env.GITHUB_SHA?.slice(0, 7) ?? '';
+  if (!sha) {
+    try {
+      sha = execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+    } catch {
+      sha = 'dev';
+    }
+  }
+  return `${pkg.version} (${sha})`;
+}
 
 // GitHub Pages serves project sites from /<repo-name>/. The deploy workflow passes the
 // real repository name via BASE_PATH so the casing always matches; locally we default
@@ -10,6 +26,9 @@ const THEME = '#2a1b3d';
 
 export default defineConfig({
   base,
+  define: {
+    __APP_VERSION__: JSON.stringify(appVersion()),
+  },
   build: {
     target: 'es2022',
     assetsInlineLimit: 0,

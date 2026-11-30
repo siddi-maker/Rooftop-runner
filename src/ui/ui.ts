@@ -6,7 +6,7 @@ import { MenuScreen } from './menu';
 import { ResultsScreen } from './results';
 import { RewardsScreen } from './rewards';
 import { ScoresScreen } from './scores';
-import { SettingsScreen } from './settings';
+import { SettingsScreen, type UpdateHooks } from './settings';
 import { ShopScreen } from './shop';
 
 export { setClickSound } from './dom';
@@ -33,6 +33,7 @@ export interface UIHooks {
   interact(): void;
   /** Courier changed in the shop. */
   previewCharacter(id: string): void;
+  updates: UpdateHooks;
 }
 
 /** HTML overlay: HUD, pause, menu, shop, scores, settings and results. */
@@ -69,7 +70,7 @@ export class UI {
     this.menu = new MenuScreen(meta, { play: () => this.play(), open: (s) => this.setOverlay(s) });
     this.shop = new ShopScreen(meta, back, (id) => hooks.previewCharacter(id));
     this.scores = new ScoresScreen(meta, back);
-    this.settings = new SettingsScreen(meta, back);
+    this.settings = new SettingsScreen(meta, back, hooks.updates);
     this.rewards = new RewardsScreen(meta, back);
     this.results = new ResultsScreen(meta, () => this.play(), () => game.toMenu());
 

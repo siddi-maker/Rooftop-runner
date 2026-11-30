@@ -52,6 +52,8 @@ export interface Settings {
   haptics: boolean;
   quality: Quality;
   leftHanded: boolean;
+  /** Install new versions automatically when not in a run. */
+  autoUpdate: boolean;
 }
 
 export interface SaveData {
@@ -92,7 +94,7 @@ export function defaultStats(): Stats {
 }
 
 export function defaultSettings(): Settings {
-  return { sound: true, music: true, haptics: true, quality: 'high', leftHanded: false };
+  return { sound: true, music: true, haptics: true, quality: 'high', leftHanded: false, autoUpdate: true };
 }
 
 export function defaultSave(): SaveData {
@@ -237,6 +239,7 @@ export function sanitize(d: Json): SaveData {
     haptics: bool(se.haptics, def.settings.haptics),
     quality: se.quality === 'low' || se.quality === 'high' ? se.quality : def.settings.quality,
     leftHanded: bool(se.leftHanded, def.settings.leftHanded),
+    autoUpdate: bool(se.autoUpdate, def.settings.autoUpdate),
   };
 
   const stars = int(d.stars, 0);

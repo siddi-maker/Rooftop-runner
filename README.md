@@ -29,9 +29,15 @@ analytics, no network calls while you play.
    **Add to Home screen**.
 3. Launch **Rooftop Runner** from your home screen or app drawer.
 
-After the first launch everything is cached, so it works with no connection. When a new
-version has been deployed you'll see **"Update ready – tap to reload"** on the menu or
-results screen. It never appears during a run.
+After the first launch everything is cached, so it works with no connection.
+
+**Automatic updates.** The app checks GitHub Pages for a new version when it starts, when
+you come back to it, after every run and every 30 minutes while open. A new version
+downloads in the background and installs by itself as soon as you're on the menu – it never
+interrupts a run (if one is in progress, it waits until you're back on the menu). Turn this
+off in **Settings → Auto-update** to get an **"Update ready – tap to reload"** button
+instead. **Settings → Check for updates** checks right away, and the version (with its
+commit) is shown underneath.
 
 ## Controls
 
@@ -51,7 +57,7 @@ game pauses itself if you switch apps.
 - **Rooftops** are assembled from procedural chunks: flat roofs, gaps to jump, aircon units
   (jump), low pipes and hanging signs (slide), water tanks (change lane), ramps up to higher
   roofs, drops to lower ones, and billboard wall-runs (the courier auto-runs along the
-  billboard and lands in that lane). Every chunk is checked for fairness before it's placed,
+  billboard face – turned sideways, parallel to the roof – and lands in that lane). Every chunk is checked for fairness before it's placed,
   and harder combinations unlock with distance across five difficulty tiers.
 - **Speed** starts moderate and ramps up gradually to a cap.
 - **Parcels** line the lanes and arc over jumps.

@@ -11,7 +11,7 @@ import { characterById } from './meta/characters';
 import { dress } from './meta/rewards';
 import { themeById } from './render/themes';
 import { Meta } from './meta/meta';
-import { setupPwa } from './pwa';
+import { APP_VERSION, Updater } from './pwa';
 import { Renderer } from './render/renderer';
 import { UI, setClickSound } from './ui/ui';
 
@@ -27,8 +27,32 @@ const music = new Music(audio);
 const meta = new Meta();
 await meta.load();
 
+// Updates: found in the background, installed automatically whenever the player is on
+// the menu (never mid-run). With auto-update off, an "Update ready" toast is shown instead.
+let pendingUpdate: (() => void) | null = null;
+const updater = new Updater({
+  onUpdateReady: (apply) => {
+    pendingUpdate = apply;
+    applyUpdateIfSafe();
+  },
+  onOfflineReady: () => ui.notice('Ready to play offline'),
+});
+
+function applyUpdateIfSafe(): void {
+  if (!pendingUpdate) return;
+  if (meta.data.settings.autoUpdate && game.state === 'menu' && !document.hidden) {
+    const apply = pendingUpdate;
+    pendingUpdate = null;
+    ui.notice('Updating to the latest version…');
+    setTimeout(apply, 900);
+  } else {
+    ui.offerUpdate(pendingUpdate);
+  }
+}
+
 const ui = new UI(uiRoot, game, meta, {
   interact: () => audio.unlock(),
+  updates: { version: APP_VERSION, checkUpdates: () => updater.check(true) },
   previewCharacter: (id) => renderer.setLook(dress(characterById(id).look, meta.data.outfit)),
 });
 
@@ -72,7 +96,14 @@ game.on((e) => {
   renderer.onEvent(game, e);
   switch (e.type) {
     case 'state':
-      if (e.state === 'gameover') ui.showResults(meta.finishRun(game.result()));
+      if (e.state === 'gameover') {
+        ui.showResults(meta.finishRun(game.result()));
+        void updater.check();
+      }
+      if (e.state === 'menu') {
+        applyUpdateIfSafe();
+        void updater.check();
+      }
       if (e.state === 'playing') {
         if (game.runTime === 0) music.restart();
         else music.start();
@@ -173,9 +204,10 @@ const loop = new FixedLoop(
 loop.start();
 document.getElementById('boot')?.remove();
 
-setupPwa({
-  onUpdateReady: (apply) => ui.offerUpdate(apply),
-  onOfflineReady: () => ui.notice('Ready to play offline'),
+updater.start();
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) applyUpdateIfSafe();
 });
+meta.onChange(() => applyUpdateIfSafe());
 
 if (import.meta.env.DEV) Object.assign(window, { game, renderer, audio, meta });
