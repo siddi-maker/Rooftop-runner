@@ -20,7 +20,7 @@ export interface AbilityDef {
 }
 
 /** Juno: seconds of double distance points. */
-export const SECOND_WIND_TIME = 5;
+export const SECOND_WIND_TIME = 30;
 /** Pixel: seconds of magnet. */
 export const SUPER_MAGNET_TIME = 30;
 /** Nyx: invulnerability after a revive. */

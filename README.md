@@ -81,7 +81,7 @@ game pauses itself if you switch apps.
   | Courier | Ability | How it works |
   | ------- | ------- | ------------ |
   | Dash    | All-rounder | No ability – pure skill. |
-  | Juno    | Second Wind | After 1,000 m: tap for 5 s of double distance points. |
+  | Juno    | Second Wind | After 1,000 m: tap for 30 s of double distance points. |
   | Pixel   | Super Magnet | After 400 parcels in a run: tap for a 30 s magnet. |
   | Rook    | Spare Shield | After 20 near misses: tap for a shield that lasts until it takes a hit. |
   | Nyx     | Spare Life | Passive: starts every run with a spare life that saves the first crash. |

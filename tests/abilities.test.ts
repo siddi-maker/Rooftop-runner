@@ -44,7 +44,7 @@ describe('courier abilities', () => {
     expect(a.ready).toBe(true);
   });
 
-  it('Juno: after 1000m, a tap gives 5s of double distance, once per run', () => {
+  it('Juno: after 1000m, a tap gives 30s of double distance, once per run', () => {
     const g = game('juno');
     let readyAt = -1;
     g.on((e) => {
